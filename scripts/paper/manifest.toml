@@ -1,0 +1,585 @@
+# Every number of the manuscript that a script reproduces, checked by scripts/paper/run_all.py.
+#
+# One [[item]] per printed number or group of numbers. Fields: id; where (LaTeX label or place in
+# the text); source ("manuscript", or "extended" for values given to more digits than printed);
+# script (scripts/paper/NAME.py, whose run() returns the keys below); output (optional); slow
+# (scripts of more than about a minute); values, mapping a key of run() to one of
+#   { printed = "0.089" }   equal when rounded to the printed digits ("1.4e4": within 500;
+#                           "3/2": exactly);
+#   { below = x }, { above = x }   strict inequalities.
+# Values in per cent where the source prints per cent. Scripts run in the order of first mention.
+
+# --- closed forms -----------------------------------------------------------------------------
+
+[[item]]
+id = "constants"
+where = "Theorem thm:near_far (tau^2), Lemma lem:angular (c_inf); at eta = 1"
+source = "extended"
+script = "closed_forms"
+output = "paper/generated/closed_forms.json"
+slow = false
+[item.values]
+tau2 = { printed = "4.456228" }
+c_inf = { printed = "1.504506" }
+
+[[item]]
+id = "far_centres_half"
+where = "caption of Figure fig:far_centres: discs of radius 2/eta hold more than half of the squared norm"
+source = "manuscript"
+script = "closed_forms"
+output = "paper/generated/closed_forms.json"
+slow = false
+[item.values]
+share_r2 = { above = 50.0 }
+
+[[item]]
+id = "far_centres_shares"
+where = "caption of Figure fig:far_centres: share of tau^2 within 1, 2, 3, 4 per eta, in per cent"
+source = "extended"
+script = "closed_forms"
+output = "paper/generated/closed_forms.json"
+slow = false
+[item.values]
+share_r1 = { printed = "5.1" }
+share_r2 = { printed = "57.1" }
+share_r3 = { printed = "86.1" }
+share_r4 = { printed = "94.1" }
+
+# --- Table tab:angular and the text after it ------------------------------------------------
+
+[[item]]
+id = "tab_angular"
+where = "Table tab:angular, theta_L(eta |a|) in per cent"
+source = "manuscript"
+script = "tab_angular"
+output = "paper/generated/tab_angular.tex"
+slow = false
+[item.values]
+theta_t05_L2 = { printed = "46" }
+theta_t05_L4 = { printed = "2.9" }
+theta_t05_L6 = { printed = "0.091" }
+theta_t05_L8 = { printed = "0.0019" }
+theta_t05_L12 = { below = 1e-6 }
+theta_t05_L16 = { below = 1e-6 }
+theta_t1_L2 = { printed = "75" }
+theta_t1_L4 = { printed = "17" }
+theta_t1_L6 = { printed = "2.1" }
+theta_t1_L8 = { printed = "0.17" }
+theta_t1_L12 = { printed = "0.00053" }
+theta_t1_L16 = { below = 1e-6 }
+theta_t2_L2 = { printed = "94" }
+theta_t2_L4 = { printed = "57" }
+theta_t2_L6 = { printed = "23" }
+theta_t2_L8 = { printed = "6.8" }
+theta_t2_L12 = { printed = "0.30" }
+theta_t2_L16 = { printed = "0.0068" }
+theta_t4_L2 = { printed = "98" }
+theta_t4_L4 = { printed = "87" }
+theta_t4_L6 = { printed = "68" }
+theta_t4_L8 = { printed = "47" }
+theta_t4_L12 = { printed = "16" }
+theta_t4_L16 = { printed = "3.5" }
+
+[[item]]
+id = "angular_below_one_percent"
+where = "text after Table tab:angular: the bound is below one percent at L = 8 for eta |a| = 1"
+source = "manuscript"
+script = "tab_angular"
+slow = false
+[item.values]
+theta_t1_L8 = { below = 1.0 }
+
+[[item]]
+id = "parameters_d_angular"
+where = "subsec:parameters (d): for a centre at 1/eta the bound is still 2.1 percent at L = 6"
+source = "manuscript"
+script = "tab_angular"
+slow = false
+[item.values]
+theta_t1_L6 = { printed = "2.1" }
+
+[[item]]
+id = "degree_slope"
+where = "text after Table tab:angular, Eq. eq:degree_for_tolerance at eps = 0.01: L at least about 26 eta |a|"
+source = "manuscript"
+script = "degree_condition"
+output = "paper/generated/degree_condition.json"
+slow = false
+[item.values]
+slope = { printed = "26" }
+
+[[item]]
+id = "degree_slope_extended"
+where = "text after Table tab:angular, Eq. eq:degree_for_tolerance at eps = 0.01"
+source = "extended"
+script = "degree_condition"
+output = "paper/generated/degree_condition.json"
+slow = false
+[item.values]
+slope = { printed = "26.0" }
+
+[[item]]
+id = "fifteen_percent_table"
+where = "text after Table tab:angular and subsec:parameters after (d): in the table theta_L exceeds 15 percent wherever L <= 3 eta |a|"
+source = "manuscript"
+script = "degree_condition"
+output = "paper/generated/degree_condition.json"
+slow = false
+[item.values]
+min_table_pct = { above = 15.0 }
+
+[[item]]
+id = "fifteen_percent_L12"
+where = "text after Table tab:angular: theta_L(t) > 15 percent wherever L <= 3t, for L = 1, ..., 12"
+source = "extended"
+script = "degree_condition"
+output = "paper/generated/degree_condition.json"
+slow = false
+[item.values]
+min_theta_pct = { above = 15.0 }
+
+[[item]]
+id = "series_growth"
+where = "text before Table tab:radial: the norms of the terms F_N add up to 4.5, 93, 1.4e4 times the norm of the coupling"
+source = "manuscript"
+script = "series_growth"
+output = "paper/generated/series_growth.json"
+slow = false
+[item.values]
+growth_t1 = { printed = "4.5" }
+growth_t2 = { printed = "93" }
+growth_t3 = { printed = "1.4e4" }
+
+[[item]]
+id = "series_growth_extended"
+where = "text before Table tab:radial"
+source = "extended"
+script = "series_growth"
+output = "paper/generated/series_growth.json"
+slow = false
+[item.values]
+growth_t1 = { printed = "4.47" }
+growth_t2 = { printed = "92.7" }
+growth_t3 = { printed = "1.37e4" }
+
+# --- condition numbers and patterns ---------------------------------------------------------
+
+[[item]]
+id = "tab_radial_condition"
+where = "Table tab:radial, last column; Appendix app:radial_test, Condition numbers"
+source = "manuscript"
+script = "condition_numbers"
+output = "paper/generated/condition_numbers.json"
+slow = false
+[item.values]
+cond_ref = { printed = "2.1e9" }
+cond_ph2 = { printed = "1.2e8" }
+cond_ph1 = { printed = "3.0e7" }
+cond_ph0 = { printed = "1.9e7" }
+cond_q120 = { printed = "1.0e11" }
+cond_q130 = { printed = "1.3e8" }
+cond_q144 = { printed = "1.3e6" }
+cond_ns9 = { printed = "1.4e9" }
+cond_ns11 = { printed = "1.8e9" }
+cond_ns15 = { printed = "2.2e9" }
+
+[[item]]
+id = "tab_radial_condition_extended"
+where = "Table tab:radial, last column"
+source = "extended"
+script = "condition_numbers"
+output = "paper/generated/condition_numbers.json"
+slow = false
+[item.values]
+cond_ref = { printed = "2.05e9" }
+cond_ph2 = { printed = "1.21e8" }
+cond_ph1 = { printed = "3.0e7" }
+cond_ph0 = { printed = "1.86e7" }
+cond_q120 = { printed = "1.04e11" }
+cond_q130 = { printed = "1.31e8" }
+cond_q144 = { printed = "1.26e6" }
+cond_ns9 = { printed = "1.38e9" }
+cond_ns11 = { printed = "1.79e9" }
+cond_ns15 = { printed = "2.22e9" }
+
+[[item]]
+id = "parameters_b_condition"
+where = "subsec:parameters (b): the condition number rises from 2.1e9 to 1.0e11"
+source = "manuscript"
+script = "condition_numbers"
+slow = false
+[item.values]
+cond_ref = { printed = "2.1e9" }
+cond_q120 = { printed = "1.0e11" }
+
+[[item]]
+id = "fig_patterns"
+where = "Figure fig:patterns: classes, number of kept patterns and weight of each class, panels (a) to (j)"
+source = "manuscript"
+script = "fig_patterns"
+output = "paper/generated/fig_patterns.json"
+slow = false
+[item.values]
+n3_classes = { printed = "4" }
+n3_kept_a = { printed = "1" }
+n3_weight_a = { printed = "1" }
+n3_kept_b = { printed = "1" }
+n3_weight_b = { printed = "3" }
+n3_kept_c = { printed = "2" }
+n3_weight_c = { printed = "3/2" }
+n3_kept_d = { printed = "1" }
+n3_weight_d = { printed = "1" }
+n4_classes = { printed = "6" }
+n4_kept_e = { printed = "1" }
+n4_weight_e = { printed = "1" }
+n4_kept_f = { printed = "2" }
+n4_weight_f = { printed = "2" }
+n4_kept_g = { printed = "1" }
+n4_weight_g = { printed = "4" }
+n4_kept_h = { printed = "2" }
+n4_weight_h = { printed = "1" }
+n4_kept_i = { printed = "2" }
+n4_weight_i = { printed = "2" }
+n4_kept_j = { printed = "1" }
+n4_weight_j = { printed = "1" }
+
+[[item]]
+id = "pattern_counts"
+where = "Section subsec:pivot_assignment (not printed there): numbers of classes and of kept patterns for n = 3, ..., 8"
+source = "extended"
+script = "fig_patterns"
+output = "paper/generated/fig_patterns.json"
+slow = false
+[item.values]
+classes_n3 = { printed = "4" }
+classes_n4 = { printed = "6" }
+classes_n5 = { printed = "8" }
+classes_n6 = { printed = "14" }
+classes_n7 = { printed = "20" }
+classes_n8 = { printed = "36" }
+kept_n3 = { printed = "5" }
+kept_n4 = { printed = "9" }
+kept_n5 = { printed = "15" }
+kept_n6 = { printed = "27" }
+kept_n7 = { printed = "49" }
+kept_n8 = { printed = "91" }
+
+# --- Table tab:radial and Appendix app:radial_test ---------------------------------------------
+
+[[item]]
+id = "tab_radial"
+where = "Table tab:radial: rho_rad(a0) in per cent at l_max = 8, columns a0 = 0.5, 1, 2 per eta; last two rows the angular errors"
+source = "manuscript"
+script = "tab_radial"
+output = "paper/generated/tab_radial.tex"
+slow = true
+[item.values]
+rho_ref_a05 = { printed = "0.0085" }
+rho_ref_a1 = { printed = "0.089" }
+rho_ref_a2 = { printed = "2.0" }
+rho_ph2_a05 = { printed = "0.029" }
+rho_ph2_a1 = { printed = "0.26" }
+rho_ph2_a2 = { printed = "3.4" }
+rho_ph1_a05 = { printed = "0.14" }
+rho_ph1_a1 = { printed = "0.79" }
+rho_ph1_a2 = { printed = "5.7" }
+rho_ph0_a05 = { printed = "0.75" }
+rho_ph0_a1 = { printed = "2.2" }
+rho_ph0_a2 = { printed = "9.5" }
+rho_q120_a05 = { printed = "0.0011" }
+rho_q120_a1 = { printed = "0.016" }
+rho_q120_a2 = { printed = "0.69" }
+rho_q130_a05 = { printed = "0.036" }
+rho_q130_a1 = { printed = "0.25" }
+rho_q130_a2 = { printed = "3.9" }
+rho_q144_a05 = { printed = "0.33" }
+rho_q144_a1 = { printed = "1.3" }
+rho_q144_a2 = { printed = "11" }
+rho_ns9_a05 = { printed = "0.032" }
+rho_ns9_a1 = { printed = "0.10" }
+rho_ns9_a2 = { printed = "2.1" }
+rho_ns11_a05 = { printed = "0.0087" }
+rho_ns11_a1 = { printed = "0.091" }
+rho_ns11_a2 = { printed = "2.0" }
+rho_ns15_a05 = { printed = "0.0085" }
+rho_ns15_a1 = { printed = "0.088" }
+rho_ns15_a2 = { printed = "2.0" }
+ang8_a05 = { printed = "0.78" }
+ang8_a1 = { printed = "12" }
+ang8_a2 = { printed = "50" }
+ang4_a05 = { printed = "58" }
+ang4_a1 = { printed = "75" }
+ang4_a2 = { printed = "94" }
+
+# The first row to more digits, as fractions 8.4729e-5, 8.8849e-4, 1.9656e-2, here in per cent.
+[[item]]
+id = "tab_radial_first_row_extended"
+where = "Table tab:radial, first row, in per cent"
+source = "extended"
+script = "tab_radial"
+output = "paper/generated/tab_radial.json"
+slow = true
+[item.values]
+rho_ref_a05 = { printed = "8.4729e-3" }
+rho_ref_a1 = { printed = "8.8849e-2" }
+rho_ref_a2 = { printed = "1.9656" }
+
+[[item]]
+id = "radial_text"
+where = "text after Table tab:radial: at most 0.089 percent within 1/eta and 2.0 percent within 2/eta"
+source = "manuscript"
+script = "tab_radial"
+slow = true
+[item.values]
+rho_ref_a1 = { printed = "0.089" }
+rho_ref_a2 = { printed = "2.0" }
+
+[[item]]
+id = "delta_rad"
+where = "text after Table tab:radial: delta_rad(a0) in units of c_inf tau"
+source = "manuscript"
+script = "tab_radial"
+output = "paper/generated/tab_radial.json"
+slow = true
+[item.values]
+delta_ref_a05 = { printed = "3.2e-6" }
+delta_ref_a1 = { printed = "4.0e-5" }
+delta_ref_a2 = { printed = "8.9e-4" }
+
+[[item]]
+id = "delta_rad_extended"
+where = "text after Table tab:radial: delta_rad(a0) in units of c_inf tau"
+source = "extended"
+script = "tab_radial"
+output = "paper/generated/tab_radial.json"
+slow = true
+[item.values]
+delta_ref_a05 = { printed = "3.16e-6" }
+delta_ref_a1 = { printed = "4.03e-5" }
+delta_ref_a2 = { printed = "8.91e-4" }
+
+[[item]]
+id = "radial_lmax4"
+where = "Appendix app:radial_test, All centres: the first row with l_max = 4, in per cent"
+source = "manuscript"
+script = "tab_radial"
+output = "paper/generated/tab_radial.json"
+slow = true
+[item.values]
+rho4_ref_a05 = { printed = "0.0049" }
+rho4_ref_a1 = { printed = "0.086" }
+rho4_ref_a2 = { printed = "1.7" }
+
+[[item]]
+id = "accuracy_finer"
+where = "Appendix app:radial_test, Accuracy: the finer rule changes the first row by less than 1e-5 of its value"
+source = "manuscript"
+script = "radial_checks"
+output = "paper/generated/radial_checks.json"
+slow = true
+[item.values]
+finer_a05 = { below = 1e-5 }
+finer_a1 = { below = 1e-5 }
+finer_a2 = { below = 1e-5 }
+
+[[item]]
+id = "accuracy_frames"
+where = "Appendix app:radial_test, Accuracy: Eq. eq:max_frames against 40 000 random rotations, within 2e-4"
+source = "manuscript"
+script = "radial_checks"
+output = "paper/generated/radial_checks.json"
+slow = true
+[item.values]
+frames = { below = 2e-4 }
+
+[[item]]
+id = "parameters_a"
+where = "subsec:parameters (a): for centres within 1/eta each derivative rung lowers the radial error by a factor of three to five"
+source = "manuscript"
+script = "section43"
+output = "paper/generated/section43.json"
+slow = false
+[item.values]
+a_ratio_min = { above = 3.0 }
+a_ratio_max = { below = 5.0 }
+
+[[item]]
+id = "parameters_b"
+where = "subsec:parameters (b): factor of more than five from q = 1.25 to 1.2 within 1/eta; with q = 1.44 the error exceeds one percent at 1/eta"
+source = "manuscript"
+script = "section43"
+output = "paper/generated/section43.json"
+slow = false
+[item.values]
+b_ratio = { above = 5.0 }
+b_q144 = { above = 1.0 }
+
+[[item]]
+id = "parameters_c"
+where = "subsec:parameters (c): N_s = 11 to 15 changes the error by less than four percent; s_max = 4.7/eta, 11/eta; N_s = 9 four times larger, s_max = 3/eta"
+source = "manuscript"
+script = "section43"
+output = "paper/generated/section43.json"
+slow = false
+[item.values]
+c_change = { below = 0.04 }
+c_ns9 = { printed = "4" }
+smax_ns11 = { printed = "4.7" }
+smax_ns15 = { printed = "11" }
+smax_ns9 = { printed = "3" }
+
+# --- numerical results (from the records of bench/results, see bench/README.md) --------------
+
+[[item]]
+id = "results_table"
+where = "Table tab:errors, in per cent"
+source = "manuscript"
+script = "tab_scaling"
+output = "paper/generated/tab_errors.tex"
+slow = false
+[item.values]
+water_l4_T = { printed = "-0.577" }
+water_l4_dFT = { printed = "1.3" }
+water_l4_D2 = { printed = "-1.3e-7" }
+water_l4_D3 = { printed = "-0.00062" }
+water_l4_D4 = { printed = "0.0076" }
+water_l4_D = { printed = "0.0070" }
+water_l4_dE = { printed = "-0.570" }
+water_l4_dFD = { printed = "0.56" }
+water_l4_dF = { printed = "1.3" }
+water_l5_D2 = { printed = "-1.3e-7" }
+water_l5_D3 = { printed = "0.00092" }
+water_l5_D4 = { printed = "-0.00061" }
+water_l5_D = { printed = "0.00031" }
+water_l5_dE = { printed = "-0.577" }
+water_l5_dFD = { printed = "0.62" }
+water_l5_dF = { printed = "1.5" }
+water_l6_D2 = { printed = "-1.3e-7" }
+water_l6_D3 = { printed = "0.0023" }
+water_l6_D4 = { printed = "-0.0036" }
+water_l6_D = { printed = "-0.0013" }
+water_l6_dE = { printed = "-0.578" }
+water_l6_dFD = { printed = "0.51" }
+water_l6_dF = { printed = "1.5" }
+water_l7_D2 = { printed = "-1.3e-7" }
+water_l7_D3 = { printed = "0.0027" }
+water_l7_D4 = { printed = "-0.0041" }
+water_l7_D = { printed = "-0.0014" }
+water_l7_dE = { printed = "-0.578" }
+water_l7_dFD = { printed = "0.34" }
+water_l7_dF = { printed = "1.4" }
+water_l8_D2 = { printed = "-1.3e-7" }
+water_l8_D3 = { printed = "0.0025" }
+water_l8_D4 = { printed = "-0.0039" }
+water_l8_D = { printed = "-0.0014" }
+water_l8_dE = { printed = "-0.578" }
+water_l8_dFD = { printed = "0.20" }
+water_l8_dF = { printed = "1.4" }
+nanotube_l4_T = { printed = "-1.97" }
+nanotube_l4_dFT = { printed = "2.1" }
+nanotube_l4_D2 = { printed = "-0.00028" }
+nanotube_l4_D3 = { printed = "-0.014" }
+nanotube_l4_D4 = { printed = "0.065" }
+nanotube_l4_D = { printed = "0.051" }
+nanotube_l4_dE = { printed = "-1.92" }
+nanotube_l4_dFD = { printed = "0.61" }
+nanotube_l4_dF = { printed = "1.8" }
+nanotube_l5_D2 = { printed = "-0.00028" }
+nanotube_l5_D3 = { printed = "-0.021" }
+nanotube_l5_D4 = { printed = "0.023" }
+nanotube_l5_D = { printed = "0.0017" }
+nanotube_l5_dE = { printed = "-1.97" }
+nanotube_l5_dFD = { printed = "0.49" }
+nanotube_l5_dF = { printed = "1.8" }
+nanotube_l6_D2 = { printed = "-0.00028" }
+nanotube_l6_D3 = { printed = "-0.016" }
+nanotube_l6_D4 = { printed = "0.0060" }
+nanotube_l6_D = { printed = "-0.010" }
+nanotube_l6_dE = { printed = "-1.98" }
+nanotube_l6_dFD = { printed = "0.46" }
+nanotube_l6_dF = { printed = "1.7" }
+nanotube_l7_D2 = { printed = "-0.00028" }
+nanotube_l7_D3 = { printed = "-0.011" }
+nanotube_l7_D4 = { printed = "-0.00047" }
+nanotube_l7_D = { printed = "-0.011" }
+nanotube_l7_dE = { printed = "-1.98" }
+nanotube_l7_dFD = { printed = "0.31" }
+nanotube_l7_dF = { printed = "1.8" }
+nanotube_l8_D2 = { printed = "-0.00028" }
+nanotube_l8_D3 = { printed = "-0.0046" }
+nanotube_l8_D4 = { printed = "-0.00035" }
+nanotube_l8_D = { printed = "-0.0052" }
+nanotube_l8_dE = { printed = "-1.98" }
+nanotube_l8_dFD = { printed = "0.12" }
+nanotube_l8_dF = { printed = "2.0" }
+
+[[item]]
+id = "results_accuracy"
+where = "subsec:accuracy: spectral intervals, -(8pi/3) rho alpha and (4pi/3) rho alpha, grid changes (per cent), E_ref and E^(n)_ref per atom (meV), RMS reference forces (meV/A)"
+source = "manuscript"
+script = "tab_scaling"
+output = "paper/generated/tab_scaling.json"
+slow = false
+[item.values]
+water_interval_lo = { printed = "-0.60" }
+water_interval_hi = { printed = "0.30" }
+nanotube_interval_lo = { printed = "-0.96" }
+nanotube_interval_hi = { printed = "0.51" }
+water_continuum_lo = { printed = "-0.59" }
+water_continuum_hi = { printed = "0.30" }
+nanotube_continuum_lo = { printed = "-0.91" }
+nanotube_continuum_hi = { printed = "0.46" }
+water_grid_change_percent = { printed = "3.6e-7" }
+nanotube_grid_change_percent = { printed = "3.5e-4" }
+water_e_ref_mev = { printed = "-14.78" }
+water_e2_ref_mev = { printed = "-15.65" }
+water_e3_ref_mev = { printed = "1.27" }
+water_e4_ref_mev = { printed = "-0.48" }
+nanotube_e_ref_mev = { printed = "-39.48" }
+nanotube_e2_ref_mev = { printed = "-41.61" }
+nanotube_e3_ref_mev = { printed = "4.87" }
+nanotube_e4_ref_mev = { printed = "-3.51" }
+water_rms_force_mev_per_angstrom = { printed = "0.46" }
+nanotube_rms_force_mev_per_angstrom = { printed = "2.5" }
+
+[[item]]
+id = "results_cost"
+where = "subsec:cost: same errors at every size; memory of pseudo-MBD at m = 4 (GiB); times per cell (ms) and per atom (us); pseudo-MBD times (s) and speed-ups; grid 8; memory of the series (GiB)"
+source = "manuscript"
+script = "tab_scaling"
+output = "paper/generated/tab_scaling.json"
+slow = false
+[item.values]
+water_same_at_every_size = { printed = "1" }
+nanotube_same_at_every_size = { printed = "1" }
+water_reference_m4_predicted_gib = { printed = "6.5e2" }
+nanotube_reference_m4_predicted_gib = { printed = "1.6e2" }
+water_device_gib = { printed = "79" }
+water_cell_ms_min = { printed = "8" }
+nanotube_cell_ms_max = { printed = "15" }
+water_l4_us_per_atom_largest = { printed = "1.9" }
+water_l5_us_per_atom_largest = { printed = "2.8" }
+water_l6_us_per_atom_largest = { printed = "5.1" }
+water_l7_us_per_atom_largest = { printed = "9.4" }
+water_l8_us_per_atom_largest = { printed = "15" }
+nanotube_l4_us_per_atom_largest = { printed = "2.0" }
+nanotube_l5_us_per_atom_largest = { printed = "2.9" }
+nanotube_l6_us_per_atom_largest = { printed = "5.2" }
+nanotube_l7_us_per_atom_largest = { printed = "9.5" }
+nanotube_l8_us_per_atom_largest = { printed = "15" }
+water_reference_m1_seconds = { printed = "31" }
+water_reference_m2_seconds = { printed = "126" }
+nanotube_reference_m1_seconds = { printed = "25" }
+nanotube_reference_m2_seconds = { printed = "26" }
+nanotube_speedup_min = { printed = "1.4e3" }
+water_speedup_max = { printed = "1.4e4" }
+water_reference_grid8_seconds = { printed = "3.9" }
+nanotube_reference_grid8_seconds = { printed = "3.1" }
+nanotube_speedup_grid8_min = { printed = "2e2" }
+water_speedup_grid8_max = { printed = "5e2" }
+water_grid8_change_percent = { printed = "3.5e-6" }
+nanotube_grid8_change_percent = { printed = "1.8e-3" }
+water_l4_gib_largest = { printed = "39" }
+water_l6_gib_largest = { printed = "50" }
+nanotube_l4_gib_largest = { printed = "25" }
+nanotube_l8_gib_largest = { printed = "49" }

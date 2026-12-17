@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dualectic"
+version = "0.0.1"
+description = "Long-range many-body dispersion as a series of ring energies on meshes, with a short-range ACE, in PyTorch"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+dependencies = ["numpy", "scipy>=1.15", "torch>=2.4", "ase", "mpmath"]
+
+[project.optional-dependencies]
+dev = ["pytest", "ruff"]
+warp = ["warp-lang>=1.14"]  # kernels used on CUDA GPUs
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+dualectic = ["data/*.npz"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "."]
+markers = ["slow: takes more than a few seconds; deselect with -m 'not slow'"]
+
+[tool.ruff]
+line-length = 100
+src = ["src", "."]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "NPY"]
+ignore = ["E741"]
