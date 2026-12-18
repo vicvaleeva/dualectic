@@ -25,7 +25,8 @@ the bundle), l_max 4 to 8, rank 16, float64, each point in its own process withi
 The reference is pseudo-MBD of the same supercell on a grid of 16/m points per direction; the unit
 cell is also run on the grids 8 and 12. A point that runs out of memory or time is recorded as
 such, and the larger sizes of its series are skipped. The file is written after every point, and
-a rerun continues where it stopped. Reference arrays are cached in
+a rerun continues where it stopped. `--again` runs the model points again and keeps the
+references. Reference arrays are cached in
 `~/.cache/dualectic/bench/scaling` (or `$DUALECTIC_BENCH_CACHE/scaling`). `--help` lists the
 options. A quick check on a CPU, about 5 minutes: `--system nanotube --device cpu --max-m 1
 --l-max 4`; the references of the water unit cell take well over 20 minutes on a CPU.

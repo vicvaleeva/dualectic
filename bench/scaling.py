@@ -11,10 +11,11 @@ stands in where the direct reference did not finish.
 Each point runs in its own process within a time budget; a failure is recorded and the larger
 sizes of its series are skipped. The file is written after every point; a rerun skips recorded
 points (except predicted or skipped ones, and those over a smaller budget or memory) and refuses
-records of other parameters. Reference arrays are cached in CACHE.
+records of other parameters; --again runs the model points again and keeps the references.
+Reference arrays are cached in CACHE.
 
     python -m bench.scaling OUT.json --system water|nanotube [--device cpu|cuda] [--max-m M]
-        [--max-atoms N] [--l-max 4 5 ...] [--budget-model S] [--budget-reference S]
+        [--max-atoms N] [--l-max 4 5 ...] [--budget-model S] [--budget-reference S] [--again]
 """
 
 import argparse
@@ -310,15 +311,19 @@ def collect(
     memory: int | None = None,
     runner: Callable[[dict, float], dict] = run_point,
     cache: Path = CACHE,
+    again: bool = False,
 ) -> list[dict]:
     """The reference and model points of system on device, sizes ascending, written to path
-    after each point (module docstring). Returns the records."""
+    after each point (module docstring); again drops the recorded model points of system first.
+    Returns the records."""
     budget = budget or BUDGET[device]
     memory = memory or memory_limit(device)
     records = json.loads(path.read_text())["records"] if path.exists() else []
     now = parameters()
     if any(r.get("parameters") != now for r in records if r["system"] == system):
         raise ValueError(f"{path.name}: records of other parameters than {now}; use a new file")
+    if again:
+        records = [r for r in records if (r["kind"], r["system"]) != ("model", system)]
     unit = len(cells.unit_cell(system))
 
     def mine(kind: str) -> list[dict]:
@@ -431,12 +436,13 @@ def main() -> None:
     parser.add_argument("--l-max", type=int, nargs="+", default=list(L_MAX), help="model l_max")
     parser.add_argument("--budget-model", type=float, default=None, help="seconds per point")
     parser.add_argument("--budget-reference", type=float, default=None, help="seconds per point")
+    parser.add_argument("--again", action="store_true", help="run the model points again")
     args = parser.parse_args()
     unit, most = len(cells.unit_cell(args.system)), args.max_atoms or math.inf
     sizes = [m for m in SIZES if m <= args.max_m and unit * m**3 <= most]
     budget = {"model": args.budget_model, "reference": args.budget_reference}
     budget = {k: v or BUDGET[args.device][k] for k, v in budget.items()}
-    collect(args.out, args.system, args.device, sizes, args.l_max, budget)
+    collect(args.out, args.system, args.device, sizes, args.l_max, budget, again=args.again)
 
 
 if __name__ == "__main__":

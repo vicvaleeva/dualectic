@@ -8,7 +8,7 @@ wp = pytest.importorskip("warp")
 
 from dualectic import kernels  # noqa: E402
 from dualectic.kernels import product_warp  # noqa: E402
-from dualectic.longrange import contract  # noqa: E402
+from dualectic.longrange.stack import first_order  # noqa: E402
 from dualectic.shortrange.ace import ACE, sites  # noqa: E402
 from dualectic.shortrange.neighbours import neighbour_list  # noqa: E402
 
@@ -77,8 +77,9 @@ def test_chunks_and_no_atoms(monkeypatch):
     base, species = _base(6, 7, ace, F64)
     inputs = [base.requires_grad_(), ace.readout, *ace.factors]
     results = []
-    for chunks in (contract._chunks, lambda n, _: contract._chunks(n, contract._CHUNK // 2)):
-        monkeypatch.setattr(product_warp, "_chunks", chunks)
+    per_atom = product_warp._per_atom(product_warp._setup(base, ace.readout, inputs[2:])[3])
+    for size in (2**27, 2 * per_atom):
+        monkeypatch.setattr(product_warp, "CHUNK", size)
         site, log_alpha = product_warp.sites(base, species, list(ace.factors), ace.readout)
         results.append([site, *torch.autograd.grad((site * log_alpha).sum(), inputs)])
     assert all(_relative(a, b) < 1e-13 for a, b in zip(*results, strict=True))
@@ -154,3 +155,95 @@ def test_ace_and_parameter_gradients(dtype):
     bound = 1e-12 if dtype == F64 else 2e-5
     for want, *got in zip(*results, strict=True):
         assert all(_relative(a, want) < bound for a in got)
+
+
+@pytest.mark.parametrize("dtype", [F64, F32])
+def test_energies_in_one_pass(monkeypatch, dtype):
+    """energy_only inside first_order(inputs_only=True): the site energies and their base
+    gradient of the two-pass route, no log polarisabilities, no parameter gradients; elsewhere
+    both outputs as before."""
+    ace = _ace(3, 4, dtype)
+    base, species = _base(8, 9, ace, dtype)
+    base.requires_grad_()
+    weights = torch.linspace(-1, 2, 9, dtype=dtype)
+    args = (base, species, list(ace.factors), ace.readout)
+    site, log_alpha = product_warp.sites(*args, energy_only=True)
+    assert log_alpha is not None
+    (want,) = torch.autograd.grad((weights * site).sum(), base)
+    bound = 1e-13 if dtype == F64 else 5e-6
+    per_atom = product_warp._per_atom(product_warp._setup(base, ace.readout, args[2])[3])
+    for size in (2**27, 2 * per_atom):
+        monkeypatch.setattr(product_warp, "CHUNK", size)
+        with first_order(inputs_only=True):
+            one, none = product_warp.sites(*args, energy_only=True)
+            got = torch.autograd.grad((weights * one).sum(), [base, ace.readout], allow_unused=True)
+            with torch.no_grad():
+                plain, _ = product_warp.sites(*args, energy_only=True)
+        assert none is None and got[1] is None and one.dtype == dtype
+        assert _relative(one, site) < bound and _relative(got[0], want) < bound
+        assert _relative(plain, site) < bound
+    with first_order(inputs_only=True):
+        one, _ = product_warp.sites(*args, energy_only=True)
+        with pytest.raises(RuntimeError, match="first derivatives only"):
+            torch.autograd.grad((one * one).sum(), base, create_graph=True)
+        empty, none = product_warp.sites(base[:0], species[:0], *args[2:], energy_only=True)
+        assert len(empty) == 0 and none is None
+    with first_order():
+        assert product_warp.sites(*args, energy_only=True)[1] is not None
+
+
+@pytest.mark.parametrize("dtype", [F64, F32])
+@pytest.mark.parametrize("kinds", ["mixed", "sorted", "one", "absent"])
+def test_both_outputs_in_one_pass(monkeypatch, dtype, kinds):
+    """Inside first_order(inputs_only=True) both outputs and their base gradient of the two-pass
+    route, for atoms in any order of species, in chunks, and for a species without atoms."""
+    ace = _ace(3, 4, dtype, n_species=3)
+    base, species = _base(8, 11, ace, dtype)
+    species = {
+        "mixed": species,
+        "sorted": species.sort().values,
+        "one": torch.full_like(species, 1),
+        "absent": species.clamp(max=1) * 2,
+    }[kinds]
+    base.requires_grad_()
+    weights = torch.linspace(-1, 2, 22, dtype=dtype).view(11, 2)
+    args = (base, species, list(ace.factors), ace.readout)
+    want = torch.stack(product_warp.sites(*args), 1)
+    (want_g,) = torch.autograd.grad((weights * want).sum(), base)
+    bound = 1e-13 if dtype == F64 else 5e-6
+    per_atom = product_warp._per_atom(product_warp._setup(base, ace.readout, args[2])[3])
+    for size in (2**27, 4 * per_atom, 2 * per_atom, per_atom):
+        monkeypatch.setattr(product_warp, "CHUNK", size)
+        with first_order(inputs_only=True):
+            got = torch.stack(product_warp.sites(*args), 1)
+            grads = torch.autograd.grad(
+                (weights * got).sum(), [base, *ace.factors], allow_unused=True
+            )
+        assert got.dtype == dtype and all(g is None for g in grads[1:])
+        assert _relative(got, want) < bound and _relative(grads[0], want_g) < bound
+    unsorted = bool((species[1:] < species[:-1]).any())
+    assert (product_warp._groups(species, 3)[0] is not None) == unsorted
+    species.add_(0)  # a new version: read again
+    assert product_warp._groups(species, 3)[2] == torch.bincount(species, minlength=3).tolist()
+
+
+@pytest.mark.parametrize("long_range", [False, True])
+def test_model_forces_only_and_one_pass(monkeypatch, long_range):
+    """Dualectic.forward with stress=False gives the energy and forces of the full call bit for
+    bit and no stress; the one-pass product stage equals the two-pass route."""
+    from dualectic.decomposition.basis import RadialBasis
+    from dualectic.model import Dualectic
+
+    ace = _ace(2, 3, F64, n_species=2)
+    fused = "warp+ace+spread+product+rings+pair"
+    model = Dualectic(RadialBasis(l_max=4), n_max=3, ace=ace, long_range=long_range, fused=fused)
+    x, species, cell, edges = _system(3, 20, 2)
+    e, f, s = model(x, cell, species, edges=edges)
+    e0, f0, s0 = model(x, cell, species, edges=edges, stress=False)
+    assert s is not None and s0 is None and torch.equal(e, e0) and torch.equal(f, f0)
+    monkeypatch.setattr(product_warp, "inputs_only", lambda: False)  # two passes
+    e1, f1, s1 = model(x, cell, species, edges=edges)
+    assert _relative(e1, e) < 1e-13 and _relative(f1, f) < 1e-12 and _relative(s1, s) < 1e-12
+    model.fused = False
+    e2, f2, _ = model(x, cell, species, edges=edges, stress=False)
+    assert _relative(e2, e) < 1e-12 and _relative(f2, f) < 1e-10

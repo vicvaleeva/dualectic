@@ -17,10 +17,18 @@ With g_f = sum_o W[z, f, o] ebar^o the adjoint recomputes B, its launch gives Bb
 
     Abar = U Bbar,   Ubar = A Bbar^T,   Wbar[z, f, o] = sum_i F_if ebar^o,
 
-the last two only where the autograd engine runs that gradient. Every thread writes its own
-entries (no atomic additions). The kernels are generated: the nonzero entries of the halves are
-constants of straight-line code, so that a thread keeps its numbers in registers. First
-derivatives only.
+the last two only where the autograd engine runs that gradient. A chunk holds about CHUNK
+numbers of B. Every thread writes its own entries (no atomic additions), so Bbar takes the place
+of B. The kernels are generated: the nonzero entries of the halves are constants of
+straight-line code, so that a thread keeps its numbers in registers. First derivatives only.
+
+Inside stack.first_order(inputs_only=True) sites takes one pass (one_pass): dI/dB is linear in
+g, so one launch per chunk gives I and Bbar at g = 1, and with the atoms of one species z
+
+    d e_i^o / d A_i = Bbar (U diag(W[z, :, o]))^T
+
+for both o by one matrix product per degree; the backward combines the two per atom. The atoms
+are taken species by species (_groups, cached per species tensor).
 
 NVIDIA Warp (https://github.com/NVIDIA/warp, Apache-2.0) used as a library. Fused product stage:
 design of symmetrix (https://github.com/wcwitt/symmetrix, MIT), no code copied.
@@ -28,6 +36,7 @@ design of symmetrix (https://github.com/wcwitt/symmetrix, MIT), no code copied.
 
 import math
 import re
+import weakref
 from functools import cache
 
 import torch
@@ -37,14 +46,15 @@ from torch.autograd.graph import get_gradient_edge
 
 from dualectic.kernels import engine_query
 from dualectic.kernels.gather_warp import _launch
-from dualectic.longrange.contract import _ROUNDOFF, _chunks
-from dualectic.longrange.stack import halves
+from dualectic.longrange.contract import _ROUNDOFF
+from dualectic.longrange.stack import halves, inputs_only
 from dualectic.memory import cached
 from dualectic.shortrange.ace import _angular
 
 _WP = {torch.float32: wp.float32, torch.float64: wp.float64}
 FLOOR = (1, 14)  # oldest supported warp-lang
 NU = 4  # most variables of a channel (ACE nu_max <= 4)
+CHUNK = 2**27  # numbers of B per chunk of atoms, read at each call
 _HALF = 9  # columns of the table per half: its case, then 4 per variable (_plan)
 
 
@@ -63,10 +73,10 @@ def _load(name: str, n: int) -> str:
     return "".join(f"const T {name}{i} = b.data[{name}p + {i} * {name}s]; " for i in range(n))
 
 
-def _half(case: tuple) -> str:
+def _half(case: tuple, load=_load) -> str:
     """C++ of H_M = sum W_(i j M) u_i v_j, constants written in."""
     n, n2, pairs = case
-    out, seen = [_load("u", n) + _load("v", n2)], set()
+    out, seen = [load("u", n) + load("v", n2)], set()
     for (i, j), terms in pairs.items():
         out.append(f"{{ const T x = u{i}{f' * v{j}' if n2 else ''};")
         for m, w in terms:
@@ -76,10 +86,14 @@ def _half(case: tuple) -> str:
     return "".join(out)
 
 
-def _adjoint(case: tuple) -> str:
-    """C++ of d_i = sum W_(i j M) v_j h_M and of the same for v, written to d."""
+def _store(name: str, i: int) -> str:
+    return f"d.data[{name}p + {i} * {name}s]"
+
+
+def _adjoint(case: tuple, load=_load, store=_store) -> str:
+    """C++ of d_i = sum W_(i j M) v_j h_M and of the same for v, written to d (store)."""
     n, n2, pairs = case
-    out = [_load("u", n) + _load("v", n2)] if n2 else []
+    out = [load("u", n) + load("v", n2)] if n2 else []
     for name, size in (("u", n), ("v", n2)):
         out.append("".join(f"T d{name}{i} = T(0); " for i in range(size)))
     for (i, j), terms in pairs.items():
@@ -89,7 +103,7 @@ def _adjoint(case: tuple) -> str:
         else:
             out.append(f"du{i} += {x};\n")
     for name, size in (("u", n), ("v", n2)):
-        out += [f"d.data[{name}p + {i} * {name}s] = d{name}{i}; " for i in range(size)]
+        out += [f"{store(name, i)} = d{name}{i}; " for i in range(size)]
     return "".join(out)
 
 
@@ -105,30 +119,38 @@ def _switch(side: int, cases: list[tuple], body) -> str:
     return f"{{ {at}\nswitch (q[{k}]) {{\n{inner}}} }}\n"
 
 
-@cache
-def _kernels(l_max: int, nu_max: int, dtype: torch.dtype) -> tuple[wp.Kernel, wp.Kernel]:
-    """Forward and adjoint kernels, one (channel, atom, rank) per thread."""
-    _require()
-    wp.init()
-    real = _WP[dtype]
+def _code(l_max: int, nu_max: int, dtype: torch.dtype) -> tuple[str, ...]:
+    """C++ of a thread: (start with both halves, I, its place in out, the adjoint for hl and hr
+    times s)."""
     left, right = _plan(l_max, nu_max)[0]
-    tag = f"l{l_max}_n{nu_max}_{str(dtype)[6:]}"
     wm = 4 * l_max + 1
     head = f"typedef {'double' if dtype == torch.float64 else 'float'} T;\n"
     head += "const int rank = width, a = i / rank, r = i % rank;\n"
     head += f"const int* q = chan.data + {2 * _HALF} * c;\n"
     zero = "{" + ", ".join(["T(0)"] * wm) + "}"
-    halves_ = f"T hl[{wm}] = {zero}, hr[{wm}] = {zero};\n"
-    halves_ += f"{{ T (&h)[{wm}] = hl;\n{_switch(0, left, _half)}}}\n"
-    halves_ += f"{{ T (&h)[{wm}] = hr;\n{_switch(1, right, _half)}}}\n"
+    head += f"T hl[{wm}] = {zero}, hr[{wm}] = {zero};\n"
+    head += f"{{ T (&h)[{wm}] = hl;\n{_switch(0, left, _half)}}}\n"
+    head += f"{{ T (&h)[{wm}] = hr;\n{_switch(1, right, _half)}}}\n"
     dot = "scale.data[c] * (" + " + ".join(f"hl[{m}] * hr[{m}]" for m in range(wm)) + ")"
-    place = "[a * (terms * rank) + c * rank + r]"
-    back = f"if (want) out.data{place} = {dot};\nconst T s = scale.data[c] * g.data{place};\n"
-    back += "".join(f"hl[{m}] *= s; hr[{m}] *= s; " for m in range(wm)) + "\n"
-    back += f"{{ T (&h)[{wm}] = hr;\n{_switch(0, left, _adjoint)}}}\n"
-    back += f"{{ T (&h)[{wm}] = hl;\n{_switch(1, right, _adjoint)}}}\n"
+    tail = "".join(f"hl[{m}] *= s; hr[{m}] *= s; " for m in range(wm)) + "\n"
+    tail += f"{{ T (&h)[{wm}] = hr;\n{_switch(0, left, _adjoint)}}}\n"
+    tail += f"{{ T (&h)[{wm}] = hl;\n{_switch(1, right, _adjoint)}}}\n"
+    return head, dot, "[a * (terms * rank) + c * rank + r]", tail
 
-    @wp.func_native(head + halves_ + f"out.data{place} = {dot};")
+
+@cache
+def _kernels(l_max: int, nu_max: int, dtype: torch.dtype) -> tuple[wp.Kernel, ...]:
+    """Forward, adjoint and unit-adjoint (g = 1, with the values) kernels, one (channel, atom,
+    rank) per thread."""
+    _require()
+    wp.init()
+    real = _WP[dtype]
+    tag = f"l{l_max}_n{nu_max}_{str(dtype)[6:]}"
+    head, dot, place, tail = _code(l_max, nu_max, dtype)
+    back = f"if (want) out.data{place} = {dot};\nconst T s = scale.data[c] * g.data{place};\n"
+    unit = f"out.data{place} = {dot};\nconst T s = scale.data[c];\n"
+
+    @wp.func_native(head + f"out.data{place} = {dot};")
     def value_body(
         c: int,
         i: int,
@@ -141,7 +163,21 @@ def _kernels(l_max: int, nu_max: int, dtype: torch.dtype) -> tuple[wp.Kernel, wp
         out: wp.array2d(dtype=real),
     ): ...
 
-    @wp.func_native(head + halves_ + back)
+    @wp.func_native(head + unit + tail)
+    def unit_body(
+        c: int,
+        i: int,
+        b: wp.array(dtype=real),
+        chan: wp.array2d(dtype=wp.int32),
+        scale: wp.array(dtype=real),
+        n: int,
+        terms: int,
+        width: int,
+        d: wp.array(dtype=real),
+        out: wp.array2d(dtype=real),
+    ): ...
+
+    @wp.func_native(head + back + tail)
     def derivative_body(
         c: int,
         i: int,
@@ -182,14 +218,28 @@ def _kernels(l_max: int, nu_max: int, dtype: torch.dtype) -> tuple[wp.Kernel, wp
         c, i = wp.tid()
         derivative_body(c, i, b, chan, scale, n, chan.shape[0], width, g, d, want, out)
 
+    def unit_(
+        b: wp.array(dtype=real),
+        chan: wp.array2d(dtype=wp.int32),
+        scale: wp.array(dtype=real),
+        n: int,
+        width: int,
+        d: wp.array(dtype=real),
+        out: wp.array2d(dtype=real),
+    ):
+        c, i = wp.tid()
+        unit_body(c, i, b, chan, scale, n, chan.shape[0], width, d, out)
+
     value.__name__ = value.__qualname__ = "termf_" + tag
     derivative.__name__ = derivative.__qualname__ = "terma_" + tag
-    return tuple(wp.kernel(f, enable_backward=False, module="unique") for f in (value, derivative))
+    unit_.__name__ = unit_.__qualname__ = "termu_" + tag
+    fns = (value, derivative, unit_)
+    return tuple(wp.kernel(f, enable_backward=False, module="unique") for f in fns)
 
 
 @cache
 def _plan(l_max: int, nu_max: int) -> tuple:
-    """((left cases, right cases), rows of chan, scales, variables by degree).
+    """((left cases, right cases), rows of chan, scales, variables by degree, their channels).
 
     A case is (2 l + 1, 2 l' + 1 or 0, {(i, j): [(M, W)]}). A row of chan: for each half its case,
     then per variable first component, variables of its degree, (2 l + 1) times that, position.
@@ -223,13 +273,14 @@ def _plan(l_max: int, nu_max: int) -> tuple:
             row += [0] * (_HALF * (side + 1) - len(row))
         rows.append(row)
         scales.append(factor)
-    return cases, rows, scales, members
+    owner = [s for s, (_, c) in enumerate(channels) for _ in c.degrees]
+    return cases, rows, scales, members, [[owner[row] for row in m] for m in members]
 
 
 @cached(16)  # a captured graph keeps reading its table, so none is evicted while in use
 def _table(l_max: int, nu_max: int, dtype: torch.dtype, device: torch.device) -> tuple:
     """(Warp arrays chan and scale; per degree the variables; tensors kept alive)."""
-    _, rows, scales, members = _plan(l_max, nu_max)
+    _, rows, scales, members, _ = _plan(l_max, nu_max)
     kept = (
         torch.tensor(rows, dtype=torch.int32, device=device),
         torch.tensor(scales, dtype=dtype, device=device),
@@ -268,17 +319,35 @@ def _parts(b: Tensor, n: int, us: list[Tensor]) -> list[Tensor]:
     return [p.view(shape) for p, shape in zip(parts, shapes, strict=True)]
 
 
-def _columns(a: Tensor, l: int) -> Tensor:
-    """Degree l of the base as [n (2 l + 1), K]."""
-    return a[..., l * l : (l + 1) ** 2].transpose(1, 2).reshape(-1, a.shape[1])
+def _degrees(base: Tensor, l_max: int | None = None) -> list[Tensor]:
+    """The base degree by degree (up to l_max) as [N (2 l + 1), K]: some atoms of a degree are
+    then a view."""
+    k, l_max = base.shape[1], math.isqrt(base.shape[2]) - 1 if l_max is None else l_max
+    blocks = (base[:, :, l * l : (l + 1) ** 2] for l in range(l_max + 1))
+    return [x.transpose(1, 2).reshape(-1, k) for x in blocks]
 
 
-def _project(a: Tensor, us: list[Tensor]) -> Tensor:
-    """B of the atoms of a, flat."""
-    b = a.new_empty(len(a) * _per_atom(us))
-    for l, (u, part) in enumerate(zip(us, _parts(b, len(a), us), strict=True)):
-        torch.mm(_columns(a, l), u, out=part)
+def _rows(x: Tensor, l: int, rows: slice) -> Tensor:
+    """The atoms rows of degree l of a tensor laid out as in _degrees."""
+    return x[(2 * l + 1) * rows.start : (2 * l + 1) * rows.stop]
+
+
+def _project(degrees: list[Tensor], rows: slice, us: list[Tensor]) -> Tensor:
+    """B of the atoms rows, flat."""
+    n = rows.stop - rows.start
+    b = us[0].new_empty(n * _per_atom(us))
+    for l, (u, part) in enumerate(zip(us, _parts(b, n, us), strict=True)):
+        torch.mm(_rows(degrees[l], l, rows), u, out=part)
     return b
+
+
+def _chunks(n: int, per_atom: int) -> list[slice]:
+    """Slices of n atoms of about CHUNK numbers of B each, equal but the last; [slice(0, 0)]
+    if n = 0."""
+    if n == 0:
+        return [slice(0, 0)]
+    size = math.ceil(n / math.ceil(n / max(1, CHUNK // per_atom)))
+    return [slice(i, min(i + size, n)) for i in range(0, n, size)]
 
 
 def _shape(base: Tensor, factors: list[Tensor], readout: Tensor) -> tuple[int, int, int]:
@@ -308,14 +377,13 @@ def _forward(base: Tensor, species: Tensor, readout: Tensor, factors: list[Tenso
     """[N, 2]: site energies, log polarisabilities; one launch per chunk."""
     kernels, table, _, us, rank, n_ch = _setup(base, readout, factors)
     k, flat = base.shape[1], readout.transpose(0, 1).flatten(1)
-    out = []
+    out, degrees = [], _degrees(base)
     for rows in _chunks(len(base), max(1, _per_atom(us))):
-        a = base[rows]
-        x = flat[0] + a[..., 0] @ flat[1 : 1 + k]
+        n = rows.stop - rows.start
+        x = flat[0] + degrees[0][rows] @ flat[1 : 1 + k]
         if us:
-            terms = a.new_empty(len(a), n_ch * rank)
-            args = (_project(a, us), *table, len(a), rank, terms)
-            _launch(kernels[0], a.device, (n_ch, len(a) * rank), *args)
+            terms, b = base.new_empty(n, n_ch * rank), _project(degrees, rows, us)
+            _launch(kernels[0], base.device, (n_ch, n * rank), b, *table, n, rank, terms)
             x = x + terms @ flat[1 + k :]
         out.append(x)
     out = torch.cat(out).unflatten(1, (-1, 2))
@@ -354,40 +422,171 @@ class _Sites(torch.autograd.Function):
         g_base = torch.zeros_like(base) if want_a else None
         g_flat = torch.zeros_like(flat) if want_w else None
         g_us = [torch.zeros_like(u) for u in us] if any(want) else []
+        degrees = _degrees(base)
         for rows in _chunks(len(base), max(1, _per_atom(us))):
-            a, n = base[rows], len(base[rows])
+            n = rows.stop - rows.start
             g = e[rows] @ flat.T
-            terms = a.new_empty(n, n_ch * rank) if want_w else g
+            terms = base.new_empty(n, n_ch * rank) if want_w else g
             if us:
-                b = _project(a, us)
-                d = torch.empty_like(b)
-                args = (b, *table, n, rank, g[:, 1 + k :].contiguous(), d, int(want_w), terms)
-                _launch(kernels[1], a.device, (n_ch, n * rank), *args)
+                d = _project(degrees, rows, us)  # B, then Bbar
+                args = (d, *table, n, rank, g[:, 1 + k :].contiguous(), d, int(want_w), terms)
+                _launch(kernels[1], base.device, (n_ch, n * rank), *args)
                 for l, (u, part) in enumerate(zip(us, _parts(d, n, us), strict=True)):
                     if want_a:
                         x = (part @ u.T).view(n, 2 * l + 1, k).transpose(1, 2)
                         g_base[rows, :, l * l : (l + 1) ** 2] = x
                     if g_us:
-                        g_us[l] += _columns(a, l).T @ part
+                        g_us[l] += _rows(degrees[l], l, rows).T @ part
             if want_a:
                 g_base[rows, :, 0] += g[:, 1 : 1 + k]
             if want_w:
-                g_flat += torch.cat([a.new_ones(n, 1), a[..., 0], terms], 1).T @ e[rows]
+                ones = base.new_ones(n, 1)
+                g_flat += torch.cat([ones, degrees[0][rows], terms], 1).T @ e[rows]
         g_w = g_flat.unflatten(1, (-1, 2)).transpose(0, 1) if want_w else None
         g_factors = _unstacked(g_us, members, factors) if g_us else factors
         return g_base, None, g_w, *(g if w else None for g, w in zip(g_factors, want, strict=True))
 
 
-def sites(
-    base: Tensor, species: Tensor, factors: list[Tensor], readout: Tensor
+@cached(16)
+def _features(l_max: int, nu_max: int, rank: int, k: int, device: torch.device) -> list[Tensor]:
+    """Per degree the readout row of every column of the stacked factors (_stacked)."""
+    r = torch.arange(rank, device=device)
+    owners = [torch.tensor(o, dtype=torch.int64, device=device) for o in _plan(l_max, nu_max)[4]]
+    return [(1 + k + rank * o[:, None] + r).flatten() for o in owners]
+
+
+_GROUPS: dict[int, tuple] = {}  # id of a species tensor: (weak reference, version, groups)
+
+
+def _groups(species: Tensor, kinds: int) -> tuple | None:
+    """(order of the atoms by species, its inverse, atoms per species) of species [N] in
+    0..kinds-1; order and inverse None when the atoms are sorted already.
+
+    One host read per species tensor and version; None where that read is not allowed (a CUDA
+    graph is being recorded and the tensor was not seen before).
+    """
+    key, version = id(species), None if species.is_inference() else species._version
+    hit = _GROUPS.get(key)
+    if hit is not None and hit[0]() is species and hit[1] == version is not None:
+        return hit[2]
+    if species.is_cuda and torch.cuda.is_current_stream_capturing():
+        return None
+    counts = torch.bincount(species, minlength=kinds).tolist()
+    order = inverse = None
+    if len(species) > 1 and bool((species[1:] < species[:-1]).any()):
+        order = species.argsort(stable=True)
+        inverse = order.argsort()
+    groups = (order, inverse, counts)
+    _GROUPS[key] = (weakref.ref(species, lambda _: _GROUPS.pop(key, None)), version, groups)
+    return groups
+
+
+def _one_pass(
+    base: Tensor, readout: Tensor, factors: list[Tensor], outputs: int, groups: tuple
 ) -> tuple[Tensor, Tensor]:
+    """The first outputs columns of sites [N, outputs] and their derivatives in the base as
+    [N, (l_max + 1)^2, outputs, K]; one launch per chunk of atoms of one species."""
+    kernels, table, _, us, rank, n_ch = _setup(base, readout, factors)
+    (k, m), (order, inverse, counts) = base.shape[1:], groups
+    features = _features(math.isqrt(m) - 1, len(factors) + 1, rank, k, base.device) if us else []
+    if order is not None:
+        base = base.index_select(0, order)
+    degrees = _degrees(base)
+    out = base.new_empty(len(base), outputs)
+    grads = [x.new_zeros(len(x), outputs * k) for x in degrees]  # laid out as _degrees
+    start = 0
+    for z, count in enumerate(counts):
+        if count == 0:
+            continue
+        w = readout[z, :, :outputs]  # [1 + K + rank channels, outputs]
+        rights = [  # per degree [variables rank, outputs K]: U diag(W) for every output
+            (w.index_select(0, f).T[:, None] * u).flatten(0, 1).T.contiguous()
+            for f, u in zip(features, us, strict=True)
+        ]
+        for chunk in _chunks(count, max(1, _per_atom(us))):
+            rows = slice(start + chunk.start, start + chunk.stop)
+            n = rows.stop - rows.start
+            x = w[0] + degrees[0][rows] @ w[1 : 1 + k]
+            grads[0][rows] = w[1 : 1 + k].T.reshape(-1)
+            if us:
+                terms = base.new_empty(n, n_ch * rank)
+                d = _project(degrees, rows, us)  # B, then Bbar at g = 1
+                _launch(kernels[2], base.device, (n_ch, n * rank), d, *table, n, rank, d, terms)
+                x = x + terms @ w[1 + k :]
+                for l, (right, part) in enumerate(zip(rights, _parts(d, n, us), strict=True)):
+                    if l:
+                        torch.mm(part, right, out=_rows(grads[l], l, rows))
+                    else:
+                        grads[0][rows] += part @ right
+            out[rows] = x
+        start += count
+    shapes = [(len(base), 2 * l + 1, outputs, k) for l in range(len(grads))]
+    grad = torch.cat([x.view(shape) for x, shape in zip(grads, shapes, strict=True)], 1)
+    if inverse is not None:
+        out, grad = out.index_select(0, inverse), grad.index_select(0, inverse)
+    return out, grad
+
+
+class _OnePass(torch.autograd.Function):
+    """one_pass with the derivative in the base from the same pass; no gradient in readout or
+    factors; create_graph=True raises."""
+
+    @staticmethod
+    def forward(ctx, base: Tensor, outputs: int, groups: tuple, readout: Tensor, *factors: Tensor):
+        out, grad = _one_pass(base, readout, list(factors), outputs, groups)
+        ctx.save_for_backward(grad)
+        return out
+
+    @staticmethod
+    def backward(ctx, g: Tensor) -> tuple[Tensor | None, ...]:
+        if torch.is_grad_enabled():
+            raise RuntimeError(
+                "kernels.product_warp has first derivatives only (backward with create_graph=True)"
+            )
+        (grad,) = ctx.saved_tensors
+        g_base = grad[:, :, 0] * g[:, 0, None, None]
+        for o in range(1, g.shape[1]):
+            g_base = torch.addcmul(g_base, grad[:, :, o], g[:, o, None, None])
+        g_base = g_base.transpose(1, 2).contiguous()
+        return (g_base, *([None] * (len(ctx.needs_input_grad) - 1)))
+
+
+def one_pass(
+    base: Tensor, species: Tensor, factors: list[Tensor], readout: Tensor, outputs: int = 2
+) -> Tensor | None:
+    """The first outputs columns of sites [N, outputs], differentiable once in the base only
+    (readout and factors are constants); None where _groups gives None."""
+    _require()
+    readout, factors = readout.detach(), [f.detach() for f in factors]
+    _shape(base, factors, readout)
+    if not (torch.is_grad_enabled() and base.requires_grad):
+        return _forward(base, species, readout, factors)[:, :outputs]
+    groups = _groups(species, readout.shape[0])
+    if groups is None:
+        return None
+    return _OnePass.apply(base, outputs, groups, readout, *factors)
+
+
+def sites(
+    base: Tensor,
+    species: Tensor,
+    factors: list[Tensor],
+    readout: Tensor,
+    energy_only: bool = False,
+) -> tuple[Tensor, Tensor | None]:
     """shortrange.ace.sites by the Warp kernels: site energies and log polarisabilities [N].
 
     base [N, K, (l_max + 1)^2] float32 or float64, species [N] int64, factors[nu - 2] [channels,
     nu, K, rank] (channels of ace._angular), readout [species, 1 + K + rank channels, 2], one
-    dtype. First derivatives in base, factors and readout.
+    dtype. First derivatives in base, factors and readout. Inside
+    stack.first_order(inputs_only=True) by one_pass, in the base only; energy_only: the log
+    polarisabilities are not needed and are None there.
     """
     _require()
+    if inputs_only():
+        out = one_pass(base, species, factors, readout, 1 if energy_only else 2)
+        if out is not None:
+            return out[:, 0], None if energy_only else out[:, 1]
     if torch.is_grad_enabled() and any(t.requires_grad for t in (base, readout, *factors)):
         readout, *factors = (t.view_as(t) for t in (readout, *factors))  # non-leaf: see _runs
         out = _Sites.apply(base, species, readout, *factors)

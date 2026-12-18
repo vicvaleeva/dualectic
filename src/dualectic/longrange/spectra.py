@@ -193,7 +193,8 @@ class _Filtered(torch.autograd.Function):
     """y[r, j] = q[index_j] c[r, j], c[r, j] = factor_j / volume _filter[r, j], with the adjoint
     qbar[i] = sum_(index_j = i) sum_r ybar[r, j] c[r, j], k2bar[i] = Re(conj(q[i]) sum_(index_j = i)
     sum_r ybar[r, j] c[r, j] (-s_r^2 / 2 + p_r / k2[i])), volumebar = -Re(sum_i conj(q[i]) qbar[i])
-    / volume. Keeps q and k2 and recomputes the filters in the backward, twice differentiable.
+    / volume. Keeps q and k2 and recomputes the filters in the backward, twice differentiable;
+    k2bar only where k2 needs a gradient.
     """
 
     @staticmethod
@@ -215,11 +216,14 @@ class _Filtered(torch.autograd.Function):
     def backward(ctx, grad: Tensor) -> tuple[Tensor | None, ...]:
         q, k2, volume = ctx.saved_tensors
         (index, factor, runs), graph, g_c, g_k = ctx.tables, torch.is_grad_enabled(), [], []
+        need_k = ctx.needs_input_grad[1]
         k2 = k2.index_select(-1, index)
         for run in runs:
             r, a, b, e, half, power = run
             y = grad[..., e : e + r * (b - a)].unflatten(-1, (r, -1)) * _filter(k2, run)
             g_c.append(y.sum(-2) if r > 1 else y[..., 0, :])
+            if not need_k:
+                continue
             if power is None:  # slope = d log c / d k_m^2
                 slope = half
             else:
@@ -229,9 +233,13 @@ class _Filtered(torch.autograd.Function):
             g_k.append(y.sum(-2) if r > 1 else y[..., 0, :])
         scaled = factor / volume[..., None]
         g_q = torch.zeros_like(q).index_add(-1, index, torch.cat(g_c, -1) * scaled)
-        g_k2 = torch.zeros_like(q).index_add(-1, index, torch.cat(g_k, -1) * scaled)
-        g_v = -(g_q * q.conj()).real.sum(-1) / volume
-        return g_q, (g_k2 * q.conj()).real, g_v, None
+        g_k2 = g_v = None
+        if need_k:
+            g_k2 = torch.zeros_like(q).index_add(-1, index, torch.cat(g_k, -1) * scaled)
+            g_k2 = (g_k2 * q.conj()).real
+        if ctx.needs_input_grad[2]:
+            g_v = -(g_q * q.conj()).real.sum(-1) / volume
+        return g_q, g_k2, g_v, None
 
 
 def _fields(spectra: Tensor, layout: Layout) -> list[Tensor]:

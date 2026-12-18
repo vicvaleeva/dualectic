@@ -42,7 +42,7 @@ def _calculator(model: Model, capture: bool, margin: float = 0.0) -> Calculator:
     keys = {"species": ["C", "H"]} if model.ace is not None else {"alpha": 10.0}
     calc = Calculator(model, capture=capture, **keys)
     if capture:
-        calc.replay.margin = margin
+        calc.replay.margin, calc.replay.moved = margin, True  # the margin from the first plan on
     return calc
 
 
@@ -199,6 +199,23 @@ def test_cell_leaves_the_plan():
         got = _results(calc, atoms)
         assert calc.replay.captures == captures and np.isfinite(got["forces"]).all()
         _check(got, _results(_calculator(model, False), atoms), F64, MESH)
+
+
+def test_margin_once_the_cell_moves():
+    """The first recording plans the cell as it is and gives the numbers of an eager call; the
+    first cell that leaves it records again with the margin, which then serves strained cells."""
+    model = _model(False)
+    calc, atoms = Calculator(model, alpha=10.0, capture=True), _bulk()
+    got = _results(calc, atoms)
+    assert calc.replay._step.margin == 0.0 and not calc.replay.moved
+    _check(got, _results(_calculator(model, False), atoms), F64)
+    rows = atoms.cell.array
+    for scale in (0.99, 1.02):
+        atoms.set_cell(rows * scale, scale_atoms=True)
+        got = _results(calc, atoms)
+        assert calc.replay.captures == 2 and calc.replay._step.margin == capture.MARGIN
+        _check(got, _results(_calculator(model, False), atoms), F64, MESH)
+    assert calc.replay.moved
 
 
 def test_hexagonal_ties():
@@ -473,8 +490,9 @@ def test_warp_backends():
 
 @pytest.mark.slow
 def test_barostat_run():
-    """40 steps of IsotropicMTKNPT on 32 P atoms: the cell shrinks by
-    about 2 % in length on one recording; capture=True follows capture=False within 1e-8 A."""
+    """40 steps of IsotropicMTKNPT on 32 P atoms: the cell shrinks by about 2 % in length on two
+    recordings (the cell's own plan, then one with the margin); capture=True follows
+    capture=False within 1e-8 A."""
     from ase import units
     from ase.md.nose_hoover_chain import IsotropicMTKNPT
 
@@ -492,5 +510,5 @@ def test_barostat_run():
         dyn.run(40)
         runs.append((atoms.positions.copy(), atoms.get_volume() / volume, atoms.calc))
     (x, v, _), (y, w, calc) = runs
-    assert calc.replay.captures == 1 and 0.9 < v < 0.97
+    assert calc.replay.captures == 2 and 0.9 < v < 0.97
     assert np.abs(x - y).max() <= 1e-8 and abs(v - w) <= 1e-10

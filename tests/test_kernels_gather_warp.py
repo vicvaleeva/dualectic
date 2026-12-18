@@ -159,8 +159,8 @@ def test_shared_points():
 
 
 def test_one_launch_per_call(monkeypatch):
-    """meshes launches one kernel and converts four tensors (mesh table cached); the backward
-    launches one more and converts seven."""
+    """meshes launches one kernel and converts four tensors (mesh table cached), five when it
+    keeps its moments; the backward launches one more, eleven conversions in all."""
     leaves = [t.requires_grad_() for t in _meshes_inputs(5, 2, 2, F64, 1)[:3]]
     gather_warp.meshes(*leaves[:2], SHAPES, 10, leaves[2])  # builds the table
     counts = {"launch": 0, "from_torch": 0}
@@ -173,7 +173,7 @@ def test_one_launch_per_call(monkeypatch):
 
         monkeypatch.setattr(wp, name, counted)
     v = gather_warp.meshes(*leaves[:2], SHAPES, 10, leaves[2])
-    assert counts == {"launch": 1, "from_torch": 4}
+    assert counts == {"launch": 1, "from_torch": 5}
     torch.autograd.grad(v.sum(), leaves)
     assert counts == {"launch": 2, "from_torch": 11}
 
@@ -268,13 +268,13 @@ def test_kernel_names_and_version_floor(monkeypatch):
     """Each (spline order, l_max, dtype) has its own stable kernel names; meshes of 2^31 points
     or more and a Warp below the floor are refused."""
     names = {
-        (o, l, d): [k.key for k in gather_warp._kernels(o, l, d)]
+        (o, l, d): [k.key for k in (gather_warp._kernel(o, l, d), *gather_warp._reusing(o, l, d))]
         for o in (10, 14)
         for l in (2, 4)
         for d in (F64, F32)
     }
-    assert names[10, 2, F64] == ["k1f_p10_l2_float64", "k1a_p10_l2_float64"]
-    assert len({k for pair in names.values() for k in pair}) == 2 * len(names)
+    assert names[10, 2, F64] == [f"k1{c}_p10_l2_float64" for c in "fms"]
+    assert len({k for keys in names.values() for k in keys}) == 3 * len(names)
     with pytest.raises(ValueError, match="int32, got 2147483648 points"):
         gather_warp._layout(((2**11, 2**10, 2**9), (2**10, 2**10, 2**10)), torch.device("cpu"))
     monkeypatch.setattr(wp, "__version__", "1.13.4")

@@ -51,16 +51,26 @@ if TYPE_CHECKING:
 _BUDGET = 2**30  # temporaries of one chunk of atoms of invariants
 STACKED: bool | None = None  # True or False forces the route on every device; None: by device
 _FIRST: ContextVar[bool] = ContextVar("first_order", default=False)
+_INPUTS: ContextVar[bool] = ContextVar("inputs_only", default=False)
 
 
 @contextmanager
-def first_order() -> Iterator[None]:
-    """Block whose gradients are taken once (no create_graph): one chunk runs without checkpoint."""
-    token = _FIRST.set(True)
+def first_order(inputs_only: bool = False) -> Iterator[None]:
+    """Block whose gradients are taken once (no create_graph): one chunk runs without checkpoint.
+
+    inputs_only: no gradient in a parameter is taken in the block, only in positions and cell.
+    """
+    tokens = _FIRST.set(True), _INPUTS.set(inputs_only)
     try:
         yield
     finally:
-        _FIRST.reset(token)
+        _FIRST.reset(tokens[0])
+        _INPUTS.reset(tokens[1])
+
+
+def inputs_only() -> bool:
+    """Whether the block is a first_order(inputs_only=True)."""
+    return _INPUTS.get()
 
 
 def stacked(device: torch.device) -> bool:

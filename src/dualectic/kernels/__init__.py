@@ -5,8 +5,9 @@ Values of Dualectic.fused: False (plain PyTorch), True (PyTorch kernels), "warp"
 CPU and CUDA), "auto" (resolve: on CUDA with warp-lang, Warp K2 and Warp K1, PyTorch K1 from
 l_max TORCH_K1[dtype], plus AUTO_EXTRAS; PyTorch kernels elsewhere). "<base>+<extra>[+...]"
 adds EXTRAS: "ace" (edges_warp.edge_sums), "spread" (spread_warp.meshes), "product"
-(product_warp.sites; left out by "auto" if torch lacks torch._C._will_engine_execute_node).
-Single kernels take a Fused value (False, True, "warp").
+(product_warp.sites; left out by "auto" if torch lacks torch._C._will_engine_execute_node),
+"rings" (K2 by rings_warp.site_sums), "pair" (the spectral sums of the pair term by
+pair_warp.sums). Single kernels take a Fused value (False, True, "warp").
 """
 
 import functools
@@ -20,8 +21,9 @@ Fused = bool | Literal["warp"]
 Backend = Fused | str  # the four values, or "warp" or "auto" with EXTRAS: "auto+ace+spread"
 
 TORCH_K1: dict[torch.dtype, int] = {torch.float64: 7}  # "auto" on CUDA: PyTorch K1 from this l_max
-EXTRAS = ("ace", "spread", "product")  # the Warp kernels a value switches on by "+name"
-AUTO_EXTRAS: frozenset[str] = frozenset({"ace", "spread", "product"})  # what "auto" adds on CUDA
+# the Warp kernels a value switches on by "+name"
+EXTRAS = ("ace", "spread", "product", "rings", "pair")
+AUTO_EXTRAS: frozenset[str] = frozenset(EXTRAS)  # what "auto" adds on CUDA
 
 
 def backend(fused: object, kernel: bool = True) -> Backend:

@@ -91,7 +91,7 @@ class Dualectic(nn.Module):
         short_range, long_range: switch the parts; without short_range the ACE gives only alpha.
         fused: kernels of the inference path: False (plain PyTorch), True (PyTorch kernels),
             "warp", "auto" (default: Warp on CUDA, PyTorch kernels on the CPU), optionally with
-            extras "+ace", "+spread", "+product" (kernels.EXTRAS).
+            extras "+ace", "+spread", "+product", "+rings", "+pair" (kernels.EXTRAS).
 
     Call ``model(positions, cell, alpha=alpha)`` for (energy, forces [N, 3], stress [3, 3]);
     ``model.energy(...)`` for the energy only; ``forward_batch`` for a batch. Example::
@@ -204,6 +204,7 @@ class Dualectic(nn.Module):
         equal reduction and shapes, else NaN. periodic: module docstring.
         """
         k1, k2 = resolve(fused, positions.device, positions.dtype, self.basis.l_max)
+        names = extras(fused, positions.device)
         valid = None
         if cell is None:
             if plan is not None:
@@ -216,14 +217,20 @@ class Dualectic(nn.Module):
             else:
                 reduced, shapes, valid = self._replan(plan, cell)
             q_fine = q_pair = None
-            if "spread" in extras(fused, positions.device):
+            if "spread" in names:
                 q_fine, q_pair = self._spreads(positions, alpha, reduced, shapes)
             with record_function("dualectic.pair"):
                 if periodic is not None and not all(periodic):
                     e_2 = freespace.free_pair_energy(positions, alpha, cell, periodic, self.eta)
                 else:
                     e_2 = pair.mesh_pair_energy(
-                        positions, alpha, cell, self.eta, plan=(reduced, shapes[-1:]), q=q_pair
+                        positions,
+                        alpha,
+                        cell,
+                        self.eta,
+                        plan=(reduced, shapes[-1:]),
+                        q=q_pair,
+                        kernel="pair" in names,
                     )
         terms = kappa(2) * self.series[0] * e_2
         if self._rings:
@@ -237,7 +244,7 @@ class Dualectic(nn.Module):
                     )
             for (n, chans, data), s in zip(self._rings, self.series[1:], strict=True):
                 with record_function("dualectic.contract"):
-                    e_n = ring_energy(base, alpha, chans, data, self.eta, fused=k2)
+                    e_n = ring_energy(base, alpha, chans, data, self.eta, k2, "rings" in names)
                 terms = terms + kappa(n) * s * e_n
         omega0 = self.omega0 if valid is None else self.omega0.where(valid, torch.nan)
         return omega0 / (-2 * math.pi) * terms  # NaN factor: the gradients are NaN as well
@@ -273,8 +280,10 @@ class Dualectic(nn.Module):
                 edges,
                 edge_stage,
                 product="product" in names,
+                energy_only=not self.long_range,
             )
-            alpha = log_alpha.exp()
+            if self.long_range:
+                alpha = log_alpha.exp()
             if self.short_range:
                 e = e + site.sum()
         if self.long_range:
@@ -291,25 +300,31 @@ class Dualectic(nn.Module):
         edges: Edges | None = None,
         plan: meshplan.Plan | None = None,
         periodic: tuple[bool, bool, bool] | None = None,
+        stress: bool = True,
     ) -> tuple[Tensor, Tensor, Tensor | None]:
-        """Energy, forces -dE/dr [N, 3] and stress (1/Omega) dE/d epsilon [3, 3] (None if finite).
+        """Energy, forces -dE/dr [N, 3] and stress (1/Omega) dE/d epsilon [3, 3] (None if finite
+        or stress is False: the same energy and forces without the derivative in the cell).
 
         epsilon: symmetric strain of positions and cell, Omega = |det cell|. With create_graph
         the results keep their graph (plain path, for training); otherwise they are detached and
         use self.fused. Arguments as in energy.
         """
         x = positions.detach().requires_grad_()
+        fused = False if create_graph else self.fused
+        if not stress or cell is None:
+            with nullcontext() if create_graph else stack.first_order(inputs_only=True):
+                e = self.energy(x, cell, species, alpha, fused, edges, plan, periodic)
+                (gx,) = torch.autograd.grad(e, x, create_graph=create_graph)
+            return (e if create_graph else e.detach()), -gx, None
         strain = x.new_zeros(3, 3, requires_grad=True)
         deform = torch.eye(3, dtype=x.dtype, device=x.device) + (strain + strain.mT) / 2
-        strained = None if cell is None else cell @ deform.mT
-        fused = False if create_graph else self.fused
-        with nullcontext() if create_graph else stack.first_order():
+        strained = cell @ deform.mT
+        with nullcontext() if create_graph else stack.first_order(inputs_only=True):
             e = self.energy(x @ deform.mT, strained, species, alpha, fused, edges, plan, periodic)
             gx, gs = torch.autograd.grad(e, (x, strain), create_graph=create_graph)
-        stress = None if cell is None else gs / meshplan.volume(cell)
         if not create_graph:
             e = e.detach()
-        return e, -gx, stress
+        return e, -gx, gs / meshplan.volume(cell)
 
     def plan_batch(
         self,

@@ -257,7 +257,7 @@ class Calculator(ASECalculator):
         y = x @ deform.mT
         strained = None if cell is None else cell @ deform.mT
         model_cell = _model_cell(y, strained, periodic, padding)
-        with first_order():
+        with first_order(inputs_only=True):
             e = self.model.energy(y, model_cell, species, alpha, fused, edges, **free)
             gx, gs = torch.autograd.grad(e, (x, strain))
         _store(self.results, e, -gx, None if cell is None else gs / volume)

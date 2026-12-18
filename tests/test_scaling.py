@@ -129,7 +129,7 @@ def test_tiled_reference(tiny, tmp_path):
 
 def test_end_to_end(tiny, tmp_path):
     """Sizes 1 and 2, l_max 2: direct references, against_tiled at roundoff, errors as the
-    split E - E_ref = T + D; a rerun runs nothing."""
+    split E - E_ref = T + D; a rerun runs nothing, again only the model points."""
     out, calls = tmp_path / "s.json", []
     run = _in_process(calls)
     scaling.collect(out, "x", sizes=(1, 2), l_maxes=(2,), runner=run, cache=tmp_path)
@@ -159,6 +159,11 @@ def test_end_to_end(tiny, tmp_path):
     calls.clear()
     scaling.collect(out, "x", sizes=(1, 2), l_maxes=(2,), runner=run, cache=tmp_path)
     assert calls == [] and json.loads(out.read_text()) == doc
+    scaling.collect(out, "x", sizes=(1, 2), l_maxes=(2,), runner=run, cache=tmp_path, again=True)
+    new = json.loads(out.read_text())["records"]
+    assert [c["kind"] for c in calls] == ["model", "model"]  # the references stand
+    assert [r for r in new if r["kind"] == "reference"] == refs
+    assert [r["errors"] for r in new if r["kind"] == "model"] == [one, two]
 
 
 def test_failures(tiny, tmp_path):

@@ -3,12 +3,14 @@ model.Dualectic.forward (energy, forces, stress) recorded in a torch.cuda.CUDAGr
 replayed while the atoms stay fixed and the cell stays within the plan of the recording.
 
 Positions, the cell and the neighbour edges, padded to a capacity, go through static device
-buffers. The plan (Dualectic.plan) takes its mesh shapes from the cell lengths times 1 + MARGIN,
-so it serves cells up to MARGIN longer. Before a replay a host test on the cell rows (Step.fits,
-no device read) checks that the recorded reduction U is still recovered on the device, U cell
-is within MARGIN of the lengths of a reduced basis (near-ties, as in hexagonal cells, keep the
-recording), every mesh is at least as fine as the cell's own plan, no length has shrunk by more
-than SHRINK margins, and the padding edge is long enough; otherwise Replay records again.
+buffers. The first recording plans the cell as it is (Dualectic.plan: the meshes of an eager
+call); once a cell has left a plan, a plan takes its mesh shapes from the cell lengths times 1 +
+MARGIN, so it serves cells up to MARGIN longer. Before a replay a host test on the cell rows
+(Step.fits, no device read) checks that the recorded reduction U is still recovered on the
+device, U cell is within MARGIN of the lengths of a reduced basis (near-ties, as in hexagonal
+cells, keep the recording), every mesh is at least as fine as the cell's own plan, no length has
+shrunk by more than SHRINK margins, and the padding edge is long enough; otherwise Replay
+records again.
 Baked into the capture besides: the atom count, species or polarisabilities, dtype, device,
 model.fused and what kernels.resolve and kernels.extras give it, and the short_range and
 long_range switches; Replay captures again when these change.
@@ -52,7 +54,7 @@ SHRINK = 2  # margins of shrinking below the recorded lengths after which Replay
 DRIFT = 0.25  # largest deviation of U cell_0 cell^-1 from U (rounded on the device) for a replay
 ATTEMPTS = 2  # recordings tried for one Step before its calls run eagerly
 
-Outputs = tuple[Tensor, Tensor, Tensor]
+Outputs = tuple[Tensor, Tensor, Tensor | None]
 
 
 def capturable(device: torch.device) -> bool:
@@ -127,9 +129,10 @@ class Step:
     """Static buffers of one model call on fixed atoms, and its CUDA graph.
 
     Arguments as model.Dualectic.forward takes them; capacity: edge buffer length; margin: of the
-    plan (meshplan.plan); record: capture a graph (else run eagerly). graph is None when nothing
-    was recorded. Calling copies positions, cell and edges into the buffers, replays, and returns
-    new tensors (energy, forces [N, 3], stress [3, 3]). fits tests a cell on the host.
+    plan (meshplan.plan); record: capture a graph (else run eagerly); stress: whether the call
+    gives the stress. graph is None when nothing was recorded. Calling copies positions, cell and
+    edges into the buffers, replays, and returns new tensors (energy, forces [N, 3], stress
+    [3, 3] or None). fits tests a cell on the host.
     """
 
     def __init__(
@@ -143,8 +146,10 @@ class Step:
         capacity: int,
         margin: float,
         record: bool,
+        stress: bool = True,
     ):
         self.model, self.species, self.alpha, self.margin = model, species, alpha, margin
+        self.stress = stress
         self.positions, self.cell = positions.detach().clone(), cell.detach().clone()
         self.capacity = capacity
         self.held = held(model)  # kept alive, so that their ids in key stay theirs
@@ -190,7 +195,13 @@ class Step:
     def call(self) -> Outputs:
         """The model call on the buffers."""
         return self.model(
-            self.positions, self.cell, self.species, self.alpha, edges=self.edges, plan=self.plan
+            self.positions,
+            self.cell,
+            self.species,
+            self.alpha,
+            edges=self.edges,
+            plan=self.plan,
+            stress=self.stress,
         )
 
     def __call__(self, positions: Tensor, cell: Tensor, edges: Edges | None) -> Outputs:
@@ -201,7 +212,7 @@ class Step:
         if self.graph is None:
             return self.call()
         self.graph.replay()
-        return tuple(t.clone() for t in self.outputs)
+        return tuple(None if t is None else t.clone() for t in self.outputs)
 
 
 def held(model: Dualectic) -> list:
@@ -229,14 +240,15 @@ class Replay:
     GROWTH times the edges).
 
     on: False after STREAK consecutive re-plans (one warning); calls then return None. margin: of
-    the plans of later recordings. captures: Steps built. replayed: whether the last call replayed
+    the plans recorded once moved; moved: a cell has left a plan (before that plans have no
+    margin). captures: Steps built. replayed: whether the last call replayed
     a graph. failures: errors of recordings that raised. error: the last one once ATTEMPTS
     recordings of a Step failed.
     """
 
     def __init__(self, margin: float = MARGIN):
         self.on, self.captures, self.replayed, self.error = True, 0, False, None
-        self.margin = margin
+        self.margin, self.moved = margin, False
         self.failures: list[str] = []
         self._step: Step | None = None
         self._key: tuple | None = None
@@ -267,6 +279,7 @@ class Replay:
             self._streak = 0
             return self._run(step, positions, cell, edges)
         self._streak = self._streak + 1 if step is not None and not fits else 0
+        self.moved = self.moved or (step is not None and not fits)
         capacity = step.capacity if kept else math.ceil(GROWTH * n)
         step = self._step = None  # free the buffers and graph before capturing again
         if self._streak >= STREAK:
@@ -276,7 +289,8 @@ class Replay:
                 stacklevel=3,
             )
             return None
-        args = model, positions, cell, species, alpha, edges, capacity, self.margin
+        margin = self.margin if self.moved else 0.0
+        args = model, positions, cell, species, alpha, edges, capacity, margin
         step = self._build(args, capturable(positions.device) and self.error is None)
         self._step, self._key = step, k
         self.captures += 1

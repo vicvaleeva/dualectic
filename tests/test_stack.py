@@ -336,7 +336,7 @@ def test_single_chunk_without_checkpoint(monkeypatch):
     calls.clear()
     eager = model(cell=CELLS[0], **inputs)
     assert not calls
-    monkeypatch.setattr(stack, "first_order", torch.enable_grad)
+    monkeypatch.setattr(stack, "first_order", lambda **_: torch.enable_grad())
     for a, b in zip(eager, model(cell=CELLS[0], **inputs), strict=True):
         assert torch.equal(a, b)
     assert calls

@@ -258,7 +258,8 @@ def mesh_base(
     spread on the finest mesh (flat, float64).
     """
     fused = backend(fused)
-    gather = warp("gather_warp", positions.device).meshes if fused == "warp" else kernel.gather
+    module = warp("gather_warp", positions.device) if fused == "warp" else None
+    gather = module.meshes if module else kernel.gather
     p0, _ = _defaults(basis.l_max)
     order = order or p0
     if order % 2:
@@ -288,7 +289,12 @@ def mesh_base(
         x = [f.flatten(1).mT for f in fields[m]]  # [K1 K2 K3, R] per mesh
         if fused:  # one cast per group
             shapes = tuple(shape for shape, _ in group)
-            v = gather(u[m], torch.cat(x).to(prec), shapes, order, ops[m].to(prec))
+            if fused == "warp":  # [R, points]: no transposed copy
+                rows = [f.flatten(1) for f in fields[m]]
+                rows = rows[0] if len(rows) == 1 else torch.cat(rows, 1)
+                v = module.rungs(u[m], rows.to(prec), shapes, order, ops[m].to(prec))
+            else:
+                v = gather(u[m], torch.cat(x).to(prec), shapes, order, ops[m].to(prec))
             values.append(v.transpose(1, 2).flatten(0, 1))  # [(M R), N, (l_max + 1)^2]
         else:
             size = chunk(2 * basis.n_rad * order**3, device)

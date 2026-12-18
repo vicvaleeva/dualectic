@@ -303,9 +303,9 @@ def test_backend_values():
 
 def test_extras(monkeypatch):
     """Extras after "+": ignored by resolve; kernels.extras returns them, adding AUTO_EXTRAS
-    ("ace", "spread", "product" by default) for "auto" on CUDA with warp; "radial" is unknown."""
-    assert kernels.EXTRAS == ("ace", "spread", "product")
-    assert kernels.AUTO_EXTRAS == {"ace", "spread", "product"}
+    (all of EXTRAS by default) for "auto" on CUDA with warp; "radial" is unknown."""
+    assert kernels.EXTRAS == ("ace", "spread", "product", "rings", "pair")
+    assert kernels.AUTO_EXTRAS == set(kernels.EXTRAS)
     for value in ("warp+ace", "warp+spread", "auto+ace+spread", "auto+spread+ace"):
         assert kernels.backend(value, kernel=False) is value
         with pytest.raises(ValueError, match='the values are False, True and "warp"$'):
@@ -316,7 +316,7 @@ def test_extras(monkeypatch):
         with pytest.raises(ValueError):
             kernels.extras(value, CUDA)
     monkeypatch.setattr(kernels, "warp_usable", lambda: True)
-    assert kernels.extras("auto", CUDA) == {"ace", "spread", "product"}
+    assert kernels.extras("auto", CUDA) == set(kernels.EXTRAS)
     assert kernels.extras("auto", CPU) == frozenset()
     assert kernels.extras("auto+product", CPU) == frozenset()
     assert kernels.extras("warp", CUDA) == frozenset()
@@ -341,8 +341,8 @@ def test_auto_without_engine_query(monkeypatch):
     monkeypatch.setattr(kernels, "warp_usable", lambda: True)
     monkeypatch.delattr(torch._C, "_will_engine_execute_node", raising=False)
     assert not kernels.engine_query()
-    assert kernels.extras("auto", CUDA) == {"ace", "spread"}
-    assert kernels.extras("auto+product", CUDA) == {"ace", "spread", "product"}
+    assert kernels.extras("auto", CUDA) == set(kernels.EXTRAS) - {"product"}
+    assert kernels.extras("auto+product", CUDA) == set(kernels.EXTRAS)
 
 
 def test_warp_usable():
@@ -364,7 +364,7 @@ def test_kernels_per_value(monkeypatch, fused):
     if fused == "warp":
         gather_warp = pytest.importorskip("dualectic.kernels.gather_warp")
         contraction_warp = pytest.importorskip("dualectic.kernels.contraction_warp")
-        targets += [(gather_warp, "meshes", ("K1", "warp"))]
+        targets += [(gather_warp, "rungs", ("K1", "warp"))]
         targets += [(contraction_warp, "site_sums", ("K2", "warp"))]
     calls: list[tuple[str, object]] = []
     for module, name, tag in targets:
@@ -440,22 +440,26 @@ def test_without_warp(hidden):
 
 def test_extras_call_their_kernels(monkeypatch):
     """Each extra runs its Warp kernel: "ace" edges_warp.edge_sums, "spread" spread_warp.meshes,
-    "product" product_warp.sites; "warp" alone none of them."""
+    "product" product_warp.sites, "rings" rings_warp.site_sums, "pair" pair_warp.sums; "warp"
+    alone none of them."""
     pytest.importorskip("warp")
-    from dualectic.kernels import edges_warp, product_warp, spread_warp
+    from dualectic.kernels import edges_warp, pair_warp, product_warp, rings_warp, spread_warp
 
     calls: list[str] = []
     for name, (holder, attr) in {
         "ace": (edges_warp, "edge_sums"),
         "spread": (spread_warp, "meshes"),
         "product": (product_warp, "sites"),
+        "rings": (rings_warp, "site_sums"),
+        "pair": (pair_warp, "sums"),
     }.items():
         real = getattr(holder, attr)
         monkeypatch.setattr(
             holder, attr, lambda *a, f=real, n=name, **k: calls.append(n) or f(*a, **k)
         )
     x, cells, given = _inputs(True, F64)
-    for fused, names in (("warp", set()), ("warp+ace+spread+product", set(kernels.EXTRAS))):
+    every = "warp+ace+spread+product+rings+pair"
+    for fused, names in (("warp", set()), (every, set(kernels.EXTRAS))):
         calls.clear()
         Dualectic(RadialBasis(l_max=2), ace=_ace(), fused=fused)(x, cells[0], **given)
         assert set(calls) == names

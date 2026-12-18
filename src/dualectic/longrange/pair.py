@@ -23,6 +23,7 @@ import numpy as np
 import torch
 from torch import Tensor
 
+from dualectic.kernels import warp
 from dualectic.kernels.spread import spread
 from dualectic.longrange import meshplan
 from dualectic.longrange.meshplan import Plan, counts
@@ -113,6 +114,7 @@ def mesh_pair_energy(
     order: int = ORDER,
     plan: Plan | None = None,
     q: Tensor | None = None,
+    kernel: bool = False,
 ) -> Tensor:
     """E_2[psi_2] of the cell by the mesh: rings.pair_energy with a cell, O(N log N).
 
@@ -120,7 +122,8 @@ def mesh_pair_energy(
     spacing in units of 1/eta and the even spline order set the mesh. Differentiable to second
     order in positions, weights, cell and eta. Runs in float64; the result has the dtype of
     positions. plan: meshplan.plan(cell, eta, [spacing]) if
-    already made. q: the weights already spread on the plan's mesh (flat, float64).
+    already made. q: the weights already spread on the plan's mesh (flat, float64). kernel: the
+    sums over the spectrum by kernels.pair_warp (first derivatives only).
     """
     cell, (shape,) = plan or meshplan.plan(cell, eta, [spacing])
     x, w = eta * positions.double(), weights.double()
@@ -129,6 +132,10 @@ def mesh_pair_energy(
     if q is None:
         q = spread(u, w, shape, order)
     q_hat = torch.view_as_real(torch.fft.rfftn(q.view(shape)))
-    influence, self_term = _influence(inverse, shape, order)
-    e = influence.flatten() @ q_hat.square().sum(-1).flatten() + self_term * (w @ w)
+    if kernel:
+        s = warp("pair_warp", x.device).sums(q_hat, inverse, tuple(shape), order)
+        e = s[0] + s[1] * (w @ w)
+    else:
+        influence, self_term = _influence(inverse, shape, order)
+        e = influence.flatten() @ q_hat.square().sum(-1).flatten() + self_term * (w @ w)
     return (eta**6 * e / meshplan.volume(cell)).to(positions.dtype)

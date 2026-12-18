@@ -1,6 +1,7 @@
 """K1 in NVIDIA Warp: the gather of the fields at the atoms with its first-order adjoint, one
 thread per (mesh, atom, rung). meshes has the arguments and result of kernels.gather.gather;
-gather is mesh._gather on one mesh. Twins: kernels.gather.gather and mesh._gather.
+rungs takes the fields as [R, points] (a rung's values contiguous, the layout the kernels
+read); gather is mesh._gather on one mesh. Twins: kernels.gather.gather and mesh._gather.
 
 NVIDIA Warp (https://github.com/NVIDIA/warp, Apache-2.0) used as a library. Algorithms: smooth
 PME with multipolar gathers as in longrange.mesh; B-spline recursion of C. de Boor, A Practical
@@ -14,11 +15,10 @@ Forward (W_a[n, d] = M_P^(d)(t_a + n), L = l_max): s[b3] = sum_n3 W_3[n3, b3] F,
 t2[b2, b3] += W_2[n2, b2] s[b3] (b2 + b3 <= L), acc[alpha] += W_1[n1, a1] t2[a2, a3]
 (|alpha| <= L); V[r, l^2 + l + m] = sum_q M^(l)[m, q] acc[alpha_q], diagonal blocks only.
 
-Adjoint (as kernels.gather), recomputing the window: G^alpha = sum_m Vbar[l, m] M^(l)[m, alpha];
-h0[a2, a3] = sum_a1 W_1[n1, a1] G^alpha, h1 with W_1[n1, a1 + 1]; e[a3] = sum_a2 W_2[n2, a2]
-h0[a2, a3]; Fbar[g - n, r] += sum_a3 W_3[n3, a3] e[a3]; t2 runs to order L + 1 and
-    ubar_1 += sum t2[a2, a3] h1[a2, a3],  ubar_2 += sum h0[a2, a3] t2[a2 + 1, a3],
-    ubar_3 += sum h0[a2, a3] t2[a2, a3 + 1].
+A forward that is differentiated runs to order L + 1 and keeps D^alpha, |alpha| <= L + 1, per
+(mesh, atom, rung). Its adjoint reads no field: G^alpha = sum_m Vbar[l, m] M^(l)[m, alpha],
+ubar_a = sum_(|alpha| <= L) G^alpha D^(alpha + e_a); h0[a2, a3] = sum_a1 W_1[n1, a1] G^alpha,
+e[a3] = sum_a2 W_2[n2, a2] h0[a2, a3], Fbar[g - n, r] += sum_a3 W_3[n3, a3] e[a3];
 Mbar = sum_(j, r) Vbar^T D on the diagonal blocks, when the operators need a gradient.
 
 One Warp module pair per (order, l_max, dtype); per-mesh table on the device (_layout), so a
@@ -120,8 +120,8 @@ def _stages(n: int) -> tuple:
     """Steps of the module docstring for derivative orders d < n, as wp.funcs.
 
     axis s[b] += w[b] f; pairs t2[b2, b3] += w[b2] s[b3]; triples acc[alpha] += w[a1] t2[a2, a3];
-    planes h0, h1; lines e[b3] += w[b2] h0[b2, b3]; dot sum_b w[b] e[b]; slopes, a plane's part
-    of ubar. Named by n, since Warp merges funcs of one name.
+    plane h0[a2, a3] += w[a1] g[alpha]; lines e[b3] += w[b2] h0[b2, b3]; dot sum_b w[b] e[b].
+    Named by n, since Warp merges funcs of one name.
     """
 
     @wp.func(name=f"k1_axis_{n}")
@@ -147,16 +147,14 @@ def _stages(n: int) -> tuple:
                     acc[wp.static(_pos(a1, a2, a3))] += c * t2[wp.static(_tri(a2, a3))]
         return acc
 
-    @wp.func(name=f"k1_planes_{n}")
-    def planes(h0: Any, h1: Any, w: Any, g: Any):
+    @wp.func(name=f"k1_plane_{n}")
+    def plane(h0: Any, w: Any, g: Any):
         for a1 in range(wp.static(n)):
-            c, c_up = w[wp.static(a1)], w[wp.static(a1 + 1)]
+            c = w[wp.static(a1)]
             for a2 in range(wp.static(n - a1)):
                 for a3 in range(wp.static(n - a1 - a2)):
-                    v = g[wp.static(_pos(a1, a2, a3))]
-                    h0[wp.static(_tri(a2, a3))] += c * v
-                    h1[wp.static(_tri(a2, a3))] += c_up * v
-        return h0, h1
+                    h0[wp.static(_tri(a2, a3))] += c * g[wp.static(_pos(a1, a2, a3))]
+        return h0
 
     @wp.func(name=f"k1_lines_{n}")
     def lines(e: Any, w: Any, h0: Any):
@@ -173,31 +171,19 @@ def _stages(n: int) -> tuple:
             v += w[wp.static(b + 1)] * e[wp.static(b + 1)]
         return v
 
-    @wp.func(name=f"k1_slopes_{n}")
-    def slopes(ub: Any, h0: Any, h1: Any, t2: Any):
-        for a2 in range(wp.static(n)):
-            for a3 in range(wp.static(n - a2)):
-                h = h0[wp.static(_tri(a2, a3))]
-                ub[0] += h1[wp.static(_tri(a2, a3))] * t2[wp.static(_tri(a2, a3))]
-                ub[1] += h * t2[wp.static(_tri(a2 + 1, a3))]
-                ub[2] += h * t2[wp.static(_tri(a2, a3 + 1))]
-        return ub
-
-    return axis, pairs, triples, planes, lines, dot, slopes
+    return axis, pairs, triples, plane, lines, dot
 
 
 @cache
-def _kernels(order: int, l_max: int, dtype: torch.dtype) -> tuple[wp.Kernel, wp.Kernel]:
-    """Forward and adjoint kernels for P = order, L = l_max, dtype."""
+def _kernel(order: int, l_max: int, dtype: torch.dtype) -> wp.Kernel:
+    """The forward kernel for P = order, L = l_max, dtype."""
     _require()
     wp.init()
     P, D, real = order, l_max + 1, _WP[dtype]  # D: derivative orders of the values
     n_alpha = D * (D + 1) * (D + 2) // 6
-    vec_a, vec_d, vec_d1 = (wp.types.vector(k, real) for k in (n_alpha, D, D + 1))
-    vec_t, vec_t1 = (wp.types.vector(k * (k + 1) // 2, real) for k in (D, D + 1))
-    w_fwd, w_adj = _weights(P, D, real), _weights(P, D + 1, real)
-    axis, pairs, triples, planes, lines, dot, slopes = _stages(D)
-    axis1, pairs1 = _stages(D + 1)[:2]
+    vec_a, vec_d, vec_t = (wp.types.vector(k, real) for k in (n_alpha, D, D * (D + 1) // 2))
+    w_fwd = _weights(P, D, real)
+    axis, pairs, triples = _stages(D)[:3]
     opts = {"max_unroll": 1}  # the window loops stay loops (_stages)
     tag = f"p{P}_l{l_max}_{str(dtype)[6:]}"
 
@@ -235,7 +221,7 @@ def _kernels(order: int, l_max: int, dtype: torch.dtype) -> tuple[wp.Kernel, wp.
                 base = start + (c1 * k2 + c2) * k3
                 c3 = g3
                 for n3 in range(P):
-                    s = axis(s, w3[n3], field[base + c3, r])
+                    s = axis(s, w3[n3], field[r, base + c3])
                     c3 = _down(c3, k3)
                 t2 = pairs(t2, w2[n2], s)
                 c2 = _down(c2, k2)
@@ -249,24 +235,89 @@ def _kernels(order: int, l_max: int, dtype: torch.dtype) -> tuple[wp.Kernel, wp.
                     v += ops[k, wp.static(l * l + m), a] * acc[a]
                 out[j, r, wp.static(l * l + m)] = v
 
-    @kernel("k1a_" + tag)
-    def adjoint(
+    return forward
+
+
+@cache
+def _reusing(order: int, l_max: int, dtype: torch.dtype) -> tuple[wp.Kernel, wp.Kernel]:
+    """The forward kernel that also writes D^alpha, |alpha| <= L + 1, and the adjoint that
+    reads them."""
+    _require()
+    wp.init()
+    P, D, real = order, l_max + 1, _WP[dtype]
+    n_alpha, n_all = D * (D + 1) * (D + 2) // 6, (D + 1) * (D + 2) * (D + 3) // 6
+    vec_a, vec_d, vec_t = (wp.types.vector(k, real) for k in (n_alpha, D, D * (D + 1) // 2))
+    vec_a1, vec_d1 = wp.types.vector(n_all, real), wp.types.vector(D + 1, real)
+    vec_t1 = wp.types.vector((D + 1) * (D + 2) // 2, real)
+    w_low, w_high = _weights(P, D, real), _weights(P, D + 1, real)
+    plane, lines, dot = _stages(D)[3:]
+    axis1, pairs1, triples1 = _stages(D + 1)[:3]
+    opts = {"max_unroll": 1}
+    tag = f"p{P}_l{l_max}_{str(dtype)[6:]}"
+
+    def kernel(name: str):
+        def build(f):
+            f.__name__ = f.__qualname__ = name
+            return wp.kernel(f, enable_backward=False, module="unique", module_options=opts)
+
+        return build
+
+    @kernel("k1m_" + tag)
+    def forward(
         u: wp.array2d(dtype=wp.float64),
         n: int,
         table: wp.array(dtype=wp.int32),
         field: wp.array2d(dtype=real),
         ops: wp.array3d(dtype=real),
-        grad: wp.array3d(dtype=real),
-        want_field: int,
-        want_u: int,
-        want_d: int,
-        g_field: wp.array2d(dtype=real),
-        g_u: wp.array2d(dtype=wp.float64),
-        g_d: wp.array3d(dtype=real),
+        out: wp.array3d(dtype=real),
+        moments: wp.array3d(dtype=real),
     ):
         j, r = wp.tid()
         k = j // n
         k1, k2, k3, start = table[4 * k], table[4 * k + 1], table[4 * k + 2], table[4 * k + 3]
+        x1, x2, x3 = wp.floor(u[j, 0]), wp.floor(u[j, 1]), wp.floor(u[j, 2])
+        w1, w2, w3 = w_high(u[j, 0] - x1), w_high(u[j, 1] - x2), w_high(u[j, 2] - x3)
+        c1, g2, g3 = _mod(int(x1), k1), _mod(int(x2), k2), _mod(int(x3), k3)
+        acc = vec_a1()
+        for n1 in range(P):
+            t2 = vec_t1()
+            c2 = g2
+            for n2 in range(P):
+                s = vec_d1()
+                base = start + (c1 * k2 + c2) * k3
+                c3 = g3
+                for n3 in range(P):
+                    s = axis1(s, w3[n3], field[r, base + c3])
+                    c3 = _down(c3, k3)
+                t2 = pairs1(t2, w2[n2], s)
+                c2 = _down(c2, k2)
+            acc = triples1(acc, w1[n1], t2)
+            c1 = _down(c1, k1)
+        for l in range(wp.static(D)):
+            for m in range(wp.static(2 * l + 1)):
+                v = real(0.0)
+                for q in range(wp.static((l + 1) * (l + 2) // 2)):
+                    a = wp.static(_pos(l, 0, 0) + q)
+                    v += ops[k, wp.static(l * l + m), a] * acc[a]
+                out[j, r, wp.static(l * l + m)] = v
+        for q in range(wp.static(n_all)):
+            moments[j, r, wp.static(q)] = acc[wp.static(q)]
+
+    @kernel("k1s_" + tag)
+    def adjoint(
+        u: wp.array2d(dtype=wp.float64),
+        n: int,
+        table: wp.array(dtype=wp.int32),
+        ops: wp.array3d(dtype=real),
+        grad: wp.array3d(dtype=real),
+        moments: wp.array3d(dtype=real),
+        want_field: int,
+        want_u: int,
+        g_field: wp.array2d(dtype=real),
+        g_u: wp.array2d(dtype=wp.float64),
+    ):
+        j, r = wp.tid()
+        k = j // n
         g = vec_a()
         for l in range(wp.static(D)):
             for m in range(wp.static(2 * l + 1)):
@@ -274,36 +325,35 @@ def _kernels(order: int, l_max: int, dtype: torch.dtype) -> tuple[wp.Kernel, wp.
                 for q in range(wp.static((l + 1) * (l + 2) // 2)):
                     a = wp.static(_pos(l, 0, 0) + q)
                     g[a] += v * ops[k, wp.static(l * l + m), a]
-        x1, x2, x3 = wp.floor(u[j, 0]), wp.floor(u[j, 1]), wp.floor(u[j, 2])
-        w1, w2, w3 = w_adj(u[j, 0] - x1), w_adj(u[j, 1] - x2), w_adj(u[j, 2] - x3)
-        c1, g2, g3 = _mod(int(x1), k1), _mod(int(x2), k2), _mod(int(x3), k3)
-        ub, dd = wp.vector(real(0.0), real(0.0), real(0.0)), vec_a()
-        for n1 in range(P):
-            h0, h1 = planes(vec_t(), vec_t(), w1[n1], g)
-            t2 = vec_t1()
-            c2 = g2
-            for n2 in range(P):
-                s, e = vec_d1(), lines(vec_d(), w2[n2], h0)
-                base = start + (c1 * k2 + c2) * k3
-                c3 = g3
-                for n3 in range(P):
-                    s = axis1(s, w3[n3], field[base + c3, r])
-                    if want_field != 0:
-                        wp.atomic_add(g_field, base + c3, r, dot(w3[n3], e))
-                    c3 = _down(c3, k3)
-                t2 = pairs1(t2, w2[n2], s)
-                c2 = _down(c2, k2)
-            ub = slopes(ub, h0, h1, t2)
-            if want_d != 0:
-                dd = triples(dd, w1[n1], t2)
-            c1 = _down(c1, k1)
         if want_u != 0:
+            ub = wp.vector(real(0.0), real(0.0), real(0.0))
+            for a1 in range(wp.static(D)):
+                for a2 in range(wp.static(D - a1)):
+                    for a3 in range(wp.static(D - a1 - a2)):
+                        v = g[wp.static(_pos(a1, a2, a3))]
+                        ub[0] += v * moments[j, r, wp.static(_pos(a1 + 1, a2, a3))]
+                        ub[1] += v * moments[j, r, wp.static(_pos(a1, a2 + 1, a3))]
+                        ub[2] += v * moments[j, r, wp.static(_pos(a1, a2, a3 + 1))]
             wp.atomic_add(g_u, j, 0, wp.float64(ub[0]))
             wp.atomic_add(g_u, j, 1, wp.float64(ub[1]))
             wp.atomic_add(g_u, j, 2, wp.float64(ub[2]))
-        if want_d != 0:
-            for q in range(n_alpha):
-                g_d[j, r, q] = dd[q]
+        if want_field != 0:
+            k1, k2, k3, start = table[4 * k], table[4 * k + 1], table[4 * k + 2], table[4 * k + 3]
+            x1, x2, x3 = wp.floor(u[j, 0]), wp.floor(u[j, 1]), wp.floor(u[j, 2])
+            w1, w2, w3 = w_low(u[j, 0] - x1), w_low(u[j, 1] - x2), w_low(u[j, 2] - x3)
+            c1, g2, g3 = _mod(int(x1), k1), _mod(int(x2), k2), _mod(int(x3), k3)
+            for n1 in range(P):
+                h0 = plane(vec_t(), w1[n1], g)
+                c2 = g2
+                for n2 in range(P):
+                    e = lines(vec_d(), w2[n2], h0)
+                    base = start + (c1 * k2 + c2) * k3
+                    c3 = g3
+                    for n3 in range(P):
+                        wp.atomic_add(g_field, r, base + c3, dot(w3[n3], e))
+                        c3 = _down(c3, k3)
+                    c2 = _down(c2, k2)
+                c1 = _down(c1, k1)
 
     return forward, adjoint
 
@@ -345,9 +395,9 @@ def _launch(
 
 
 def _forward(u: Tensor, fields: Tensor, shapes: Shapes, order: int, ops: Tensor) -> Tensor:
-    """V [M, N, R, (l_max + 1)^2] in the dtype of the fields, one launch."""
-    (m, n, _), r, c = u.shape, fields.shape[1], ops.shape[1]
-    fwd, _ = _kernels(order, math.isqrt(c) - 1, fields.dtype)
+    """V [M, N, R, (l_max + 1)^2] in the dtype of the fields [R, points], one launch."""
+    (m, n, _), r, c = u.shape, fields.shape[0], ops.shape[1]
+    fwd = _kernel(order, math.isqrt(c) - 1, fields.dtype)
     out = fields.new_empty(m, n, r, c)
     inputs = (u.flatten(0, 1), n, _layout(shapes, u.device)[1], fields, ops, out.view(-1, r, c))
     _launch(fwd, u.device, (m * n, r), *inputs)
@@ -355,13 +405,22 @@ def _forward(u: Tensor, fields: Tensor, shapes: Shapes, order: int, ops: Tensor)
 
 
 class _Meshes(torch.autograd.Function):
-    """Gather with the recomputing adjoint; saves its inputs only; create_graph=True raises."""
+    """Gather of fields [R, points] with its adjoint from the moments kept by the forward;
+    create_graph=True raises."""
 
     @staticmethod
     def forward(ctx, u: Tensor, fields: Tensor, shapes: Shapes, order: int, ops: Tensor) -> Tensor:
-        ctx.save_for_backward(u, fields, ops)
         ctx.geometry = (shapes, order)
-        return _forward(u, fields, shapes, order, ops)
+        ctx.save_for_backward(u, ops)
+        (m, n, _), r, c = u.shape, fields.shape[0], ops.shape[1]
+        l_max = math.isqrt(c) - 1
+        fwd, _ = _reusing(order, l_max, fields.dtype)
+        out = fields.new_empty(m, n, r, c)
+        ctx.moments = fields.new_empty(m * n, r, math.comb(l_max + 4, 3))
+        table = _layout(shapes, u.device)[1]
+        inputs = (u.flatten(0, 1), n, table, fields, ops, out.view(-1, r, c), ctx.moments)
+        _launch(fwd, u.device, (m * n, r), *inputs)
+        return out
 
     @staticmethod
     def backward(ctx, grad: Tensor) -> tuple[Tensor | None, ...]:
@@ -370,28 +429,41 @@ class _Meshes(torch.autograd.Function):
                 "kernels.gather_warp has first derivatives only (backward with create_graph=True); "
                 "use mesh_base(..., fused=False) for second derivatives"
             )
-        u, fields, ops = ctx.saved_tensors
-        shapes, order = ctx.geometry
         need_u, need_fields, _, _, need_ops = ctx.needs_input_grad
-        (m, n, _), r, c = u.shape, fields.shape[1], ops.shape[1]
-        l_max = math.isqrt(c) - 1
-        grad = grad.contiguous().view(-1, r, c)
-        x, f, v = (wp.from_torch(t, requires_grad=False) for t in (u.flatten(0, 1), fields, grad))
-        g_fields = torch.zeros_like(fields) if need_fields else None
-        g_u = torch.zeros(m, n, 3, dtype=u.dtype, device=u.device) if need_u else None
-        g_d = fields.new_empty(m * n, r, math.comb(l_max + 3, 3)) if need_ops else None
+        return _reused(ctx, grad, need_u, need_fields, need_ops)
+
+
+def _reused(ctx, grad: Tensor, need_u: bool, need_fields: bool, need_ops: bool) -> tuple:
+    """The gradients of _Meshes from the moments its forward kept."""
+    (u, ops), moments, (shapes, order) = ctx.saved_tensors, ctx.moments, ctx.geometry
+    (m, n, _), r, c = u.shape, moments.shape[1], ops.shape[1]
+    l_max = math.isqrt(c) - 1
+    grad = grad.contiguous().view(-1, r, c)
+    points = sum(a * b * c3 for a, b, c3 in shapes)
+    g_fields = grad.new_zeros(r, points) if need_fields else None
+    g_u = torch.zeros(m, n, 3, dtype=u.dtype, device=u.device) if need_u else None
+    if need_u or need_fields:
+        x = u.flatten(0, 1)
         # in the place of an output not wanted, an input of its type that is not written
-        outs = (g_fields, None if g_u is None else g_u.view(-1, 3), g_d)
-        outs = [w if t is None else t for t, w in zip(outs, (f, x, v), strict=True)]
-        wants = (int(need_fields), int(need_u), int(need_ops))
-        _, adj = _kernels(order, l_max, fields.dtype)
+        spare = grad.view(-1, c) if g_fields is None else g_fields
+        outs = (spare, x if g_u is None else g_u.view(-1, 3))
+        wants = (int(need_fields), int(need_u))
+        _, adj = _reusing(order, l_max, grad.dtype)
         table = _layout(shapes, u.device)[1]
-        _launch(adj, u.device, (m * n, r), x, n, table, f, ops, v, *wants, *outs)
-        g_ops = None
-        if need_ops:  # Mbar, kept on the diagonal blocks
-            g_ops = grad.view(m, n * r, c).mT @ g_d.view(m, n * r, -1)
-            g_ops = g_ops * _mask(l_max, ops.dtype, ops.device)
-        return g_u, g_fields, None, None, g_ops
+        _launch(adj, u.device, (m * n, r), x, n, table, ops, grad, moments, *wants, *outs)
+    g_ops = None
+    if need_ops:  # Mbar, kept on the diagonal blocks
+        low = moments.view(m, n * r, -1)[..., : math.comb(l_max + 3, 3)]
+        g_ops = (grad.view(m, n * r, c).mT @ low) * _mask(l_max, ops.dtype, ops.device)
+    return g_u, g_fields, None, None, g_ops
+
+
+def rungs(u: Tensor, fields: Tensor, shapes: Shapes, order: int, ops: Tensor) -> Tensor:
+    """meshes with the fields as [R, points]: no transposed copy of a field that is made
+    rung by rung."""
+    if torch.is_grad_enabled() and any(t.requires_grad for t in (u, fields, ops)):
+        return _Meshes.apply(u, fields, shapes, order, ops)
+    return _forward(u, fields, shapes, order, ops)
 
 
 def meshes(u: Tensor, fields: Tensor, shapes: Shapes, order: int, ops: Tensor) -> Tensor:
@@ -401,9 +473,7 @@ def meshes(u: Tensor, fields: Tensor, shapes: Shapes, order: int, ops: Tensor) -
     strides; returns [M, N, R, (l_max + 1)^2]. Only the diagonal blocks of ops are read. First
     derivatives in u, fields and ops.
     """
-    if torch.is_grad_enabled() and any(t.requires_grad for t in (u, fields, ops)):
-        return _Meshes.apply(u, fields, shapes, order, ops)
-    return _forward(u, fields, shapes, order, ops)
+    return rungs(u, fields.mT, shapes, order, ops)
 
 
 def gather(

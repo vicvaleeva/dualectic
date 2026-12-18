@@ -196,11 +196,13 @@ class ACE(nn.Module):
         edges: tuple[Tensor, Tensor, Tensor],
         fused: Fused = False,
         product: bool = False,
-    ) -> tuple[Tensor, Tensor]:
+        energy_only: bool = False,
+    ) -> tuple[Tensor, Tensor | None]:
         """Site energies [N] and log polarisabilities [N] (alpha_j = exp of the second); fused as
-        in atomic_base; product runs kernels.product_warp (first derivatives only)."""
+        in atomic_base; product runs kernels.product_warp (first derivatives only), where
+        energy_only may give None for the second (product_warp.sites)."""
         base = self.atomic_base(positions, species, cell, edges, fused)
         if product:
             stage = warp("product_warp", positions.device)
-            return stage.sites(base, species, list(self.factors), self.readout)
+            return stage.sites(base, species, list(self.factors), self.readout, energy_only)
         return sites(base, species, self.channels, self.factors, self.readout)
