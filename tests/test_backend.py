@@ -463,3 +463,12 @@ def test_extras_call_their_kernels(monkeypatch):
         calls.clear()
         Dualectic(RadialBasis(l_max=2), ace=_ace(), fused=fused)(x, cells[0], **given)
         assert set(calls) == names
+    # a call that rings_warp.worth leaves to K2: the same energy and forces without site_sums
+    model = Dualectic(RadialBasis(l_max=2), ace=_ace(), fused=every)
+    want = model(x, cells[0], **given)
+    calls.clear()
+    monkeypatch.setattr(rings_warp, "worth", lambda base, orders: len(orders) != 2)
+    found = model(x, cells[0], **given)
+    assert "rings" not in calls and set(calls) == set(kernels.EXTRAS) - {"rings"}
+    assert abs(found[0] / want[0] - 1) < 1e-12
+    assert (found[1] - want[1]).abs().max() < 1e-10 * want[1].abs().max()

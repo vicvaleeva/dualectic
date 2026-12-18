@@ -242,12 +242,24 @@ class Dualectic(nn.Module):
                     base = mesh.mesh_base(
                         positions, alpha, cell, self.basis, self.eta, fused=k1, plan=plan, q=q_fine
                     )
+            pays = "rings" in names and self._generated(base)
             for (n, chans, data), s in zip(self._rings, self.series[1:], strict=True):
+                generated = "rings" in names and (pays or n > 5)  # K2 stops at order 5
                 with record_function("dualectic.contract"):
-                    e_n = ring_energy(base, alpha, chans, data, self.eta, k2, "rings" in names)
+                    e_n = ring_energy(base, alpha, chans, data, self.eta, k2, generated)
                 terms = terms + kappa(n) * s * e_n
         omega0 = self.omega0 if valid is None else self.omega0.where(valid, torch.nan)
         return omega0 / (-2 * math.pi) * terms  # NaN factor: the gradients are NaN as well
+
+    def _generated(self, base: Tensor) -> bool:
+        """Whether the ring orders of this call go to kernels.rings_warp (its worth)."""
+        module = warp("rings_warp", base.device)
+        orders = [
+            (chans, data)
+            for _, chans, data in self._rings
+            if not isinstance(data[0], Tensor) and module.supports(chans)
+        ]
+        return module.worth(base, orders)
 
     def energy(
         self,

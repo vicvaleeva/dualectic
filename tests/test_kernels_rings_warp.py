@@ -239,3 +239,16 @@ def test_version_floor(monkeypatch):
     monkeypatch.setattr(wp, "__version__", "1.13.4")
     with pytest.raises(RuntimeError, match=r"warp-lang >= 1\.14, found 1\.13\.4"):
         rings_warp._require()
+
+
+def test_worth():
+    """Off CUDA site_sums is always taken; the numbers of B of a call add up over its orders."""
+    g = torch.Generator().manual_seed(4)
+    orders = []
+    for order in (3, 4):
+        chans = channels(order, TINY.l_max)
+        orders.append((chans, _random_factors(chans, TINY.n_rad, g)))
+    base = torch.randn(6, TINY.n_rad, 9, generator=g, dtype=F64)
+    each = [rings_warp._per_atom(rings_warp._cached(c, f, F64, base.device).us) for c, f in orders]
+    assert rings_warp.numbers(base, orders) == 6 * sum(each) > 0
+    assert rings_warp.worth(base, orders) and rings_warp.SMALL == 2**25

@@ -51,6 +51,7 @@ from dualectic.longrange.contract import _ROUNDOFF, PairChannel
 from dualectic.longrange.stack import halves
 
 CHUNK = 2**27  # numbers of B per chunk of atoms
+SMALL = 2**25  # numbers of B of an eager CUDA call below which the K2 kernels are faster
 _LIMIT = 2**30  # most numbers of B per chunk: the kernel indexes them in int32
 _CACHE = 16  # plans kept
 _WP = {torch.float32: wp.float32, torch.float64: wp.float64}
@@ -381,6 +382,21 @@ def supports(channels: list[Channel] | list[PairChannel]) -> bool:
     """Whether site_sums takes the channels: PairChannels (longer halves by their chains), or
     Channels of up to three variables."""
     return all(isinstance(c, PairChannel) or len(c.degrees) <= 3 for c in channels)
+
+
+def numbers(base: Tensor, orders: list[tuple[list, list[list[Tensor]]]]) -> int:
+    """Numbers of B of one call for the ring orders, each (channels, factors)."""
+    plans = (_cached(chans, factors, base.dtype, base.device) for chans, factors in orders)
+    return base.shape[0] * sum(_per_atom(p.us) for p in plans)
+
+
+def worth(base: Tensor, orders: list[tuple[list, list[list[Tensor]]]]) -> bool:
+    """Whether site_sums is the faster route for the ring orders of a call: off CUDA and in a
+    recorded call always; in an eager CUDA call from SMALL numbers of B, since site_sums
+    issues tens of operations per order (about 1 ms on an H100 host)."""
+    if not base.is_cuda or torch.cuda.is_current_stream_capturing():
+        return True
+    return numbers(base, orders) >= SMALL
 
 
 def site_sums(
