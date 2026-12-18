@@ -2,7 +2,7 @@
 
 ## Citation
 
-V. Valeeva, *Ewaldian dualectics* (in preparation).
+V. Valeeva, *Ewaldian Dualectics*, [arXiv:2612.28211](https://arxiv.org/abs/2612.28211) (2026).
 
 ## About
 
