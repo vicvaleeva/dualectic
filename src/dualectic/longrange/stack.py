@@ -80,10 +80,11 @@ def halves(channel: "Channel | PairChannel", s: int) -> tuple[list[tuple], float
     """
     d = channel.degrees
     if not isinstance(channel, Channel):
-        (big_l,) = channel.intermediate
+        a = channel.first.dim() - 1
+        keys = channel.keys or ((*d[:2], *channel.intermediate), (*d[2:], *channel.intermediate))
         return [
-            ((*d[:2], big_l), d[:2], channel.first, slice(0, 2)),
-            ((*d[2:], big_l), d[2:], channel.second, slice(2, 4)),
+            (keys[0], d[:a], channel.first, slice(0, a)),
+            (keys[1], d[a:], channel.second, slice(a, len(d))),
         ], channel.scale
     return [
         (("C", s), d[:-1], dense(channel, channel.value.dtype), slice(0, -1)),

@@ -12,6 +12,11 @@ import sys
 from pathlib import Path
 
 import pytest
+import torch
+
+from dualectic.decomposition import compress
+from dualectic.decomposition.angular import channel_labels
+from dualectic.decomposition.basis import RadialBasis
 
 ROOT = Path(__file__).resolve().parents[1]
 BLOCK = re.compile(r"^```(\w*)\n(.*?)^```", re.DOTALL | re.MULTILINE)
@@ -45,6 +50,11 @@ def test_examples(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         "PYTHONPATH": os.pathsep.join([str(ROOT / "src"), os.environ.get("PYTHONPATH", "")]),
         "OMP_NUM_THREADS": "2",
     }
+    # the table of ring order 6 that the README has the reader compute: here random factors
+    monkeypatch.setenv("DUALECTIC_DATA", str(tmp_path / "tables"))
+    basis = RadialBasis(l_max=2)
+    table = [[torch.randn(basis.n_rad, 12) for _ in d] for d, _ in channel_labels(6, 2)]
+    compress.save(basis, 12, {6: table}, "{}")
     ran, namespace = 0, {"__name__": "__main__"}
     for k, (language, code) in enumerate(blocks()):
         if language == "python":

@@ -15,14 +15,14 @@ the far part is the full closed form minus it. With m = 2 in Eq. eq:coefficients
 
 Z_fwd over couplings 0 and 1; Z_bwd = T(u_2) for n = 3, the chain over couplings 3 and 2 for n = 4.
 
-Order 5: with F = phi_nu2 Z_nu1 (couplings 0, 1) and G = phi_nu3 Z_nu4 (couplings 4, 3), joined
-through coupling 2 in k-space on the z axis,
+From order 5 (Chains, join, ring) the variables are split in two halves. Each half is a chain
+from the pivot, built one variable at a time on the z axis, and the halves are joined through
+the coupling between them in k-space:
 
-    c^sigma = (2 pi^2)^-1 int k^2 t_hat(k) sqrt(2L + 1) sum_M sum_ij
-              [W^(l1 l2 L) F-hat(k z^)]_M,ij S(z^)_jj [W^(l3 l4 L) G-hat(k z^)]_M,ij dk.
+    c^sigma = (2 pi^2)^-1 int k^2 t_hat(k) sum_(M, i, j) Y_left[M, i, j](k z^) S(z^)_jj
+              Y_right[M, i, j](k z^) dk / sqrt(2L + 1).
 
-Tables per (chain degree, factor degree, L) are stored in the basis of _axis (dimension d <= 5),
-[n_rad^2, n_k d], so a channel is one matrix product; the k-rule has panels of _PANEL5.
+Coefficients are computed one tuple of degrees at a time and are not stored.
 """
 
 import json
@@ -34,18 +34,24 @@ from pathlib import Path
 
 import numpy as np
 import torch
+from scipy.linalg import logm
 from scipy.special import spherical_jn
 from torch import Tensor
 
 from dualectic.decomposition import patterns
 from dualectic.decomposition.angular import (
     Channel,
+    channel_labels,
     channels,
+    half,
+    intermediates,
     invariant,
     product_coefficients,
     solid_harmonics_recurrence,
     sphere_rule,
     spherical_harmonics,
+    split,
+    tensor,
 )
 from dualectic.decomposition.basis import RadialBasis, gauss_legendre
 from dualectic.decomposition.coupling import radial, radial_hat
@@ -54,7 +60,7 @@ from dualectic.decomposition.patterns import Pattern
 _DATA = Path(__file__).parent.parent / "data"
 _PART = {True: "near", False: "far"}
 _S_Z = torch.tensor([-1.0, -1.0, 2.0], dtype=torch.float64).diag()  # S(z^) = 3 z z^T - I
-_PANEL5 = 0.25  # panels of the k-rule of the last integral of order 5
+_JOIN_PANEL = 0.25  # panels of the k-rule of the last integral from order 5
 
 
 @dataclass(frozen=True)
@@ -187,11 +193,55 @@ def _axis(big_l: int, sign: int) -> tuple[Tensor, Tensor]:
     return q @ v, lam
 
 
-class Order5:
-    """Tables shared by the degree tuples of order 5, for one basis, eta = 1, in dtype on device.
+def _terms(order: int, weights: Mapping[Pattern, float | Fraction] | None) -> dict:
+    """{parts of the n couplings: weight} of sum_xi weights[xi] psi_n^xi, or of psi_n."""
+    if weights is None:
+        return {("full",) * order: 1.0}
+    return {tuple(_PART[x] for x in xi): float(w) for xi, w in weights.items()}
 
-    channels holds the channels of every tuple of degrees. The tables of a chain degree are
-    computed on first use and kept; make a new object to free them.
+
+def _generator(big_l: int, axis: int) -> Tensor:
+    """Generator of the rotations of tensors X[M, i, j] about a coordinate axis (square)."""
+    angle = 1.0 / (big_l + 3)
+    i, j = ((1, 2), (2, 0), (0, 1))[axis]
+    r = torch.eye(3, dtype=torch.float64)
+    r[i, i] = r[j, j] = math.cos(angle)
+    r[j, i] = math.sin(angle)
+    r[i, j] = -r[j, i]
+    rho = torch.kron(_wigner(big_l, r), torch.kron(r, r))
+    return torch.from_numpy(logm(rho.numpy()).real) / angle
+
+
+def _space(big_l: int, sign: int) -> tuple[Tensor, Tensor, list[tuple[int, Tensor]]]:
+    """(Q, lam) of _axis and, per degree J of the angular dependence, an orthonormal basis
+    [d, r_J] (in the columns of Q) of the tensors on the axis that belong to it.
+
+    A function X(u) with X(R u) = rho(R) X(u) is given by its values on the z axis; their
+    components in the eigenspaces J (J + 1) of the Casimir operator have the angular dependence
+    of spherical harmonics of degree J.
+    """
+    q, lam = _axis(big_l, sign)
+    casimir = -sum(g @ g for g in (_generator(big_l, axis) for axis in range(3)))
+    ev, vec = torch.linalg.eigh(q.T @ casimir @ q)
+    j = ((torch.sqrt(1 + 4 * ev.clamp(min=0)) - 1) / 2).round().long()
+    if (ev - j * (j + 1)).abs().max() > 1e-8 or len({int(x) % 2 for x in j}) > 1:
+        raise ArithmeticError(f"no clean split by degree for L = {big_l}, sign {sign}")
+    return q, lam, [(int(x), vec[:, j == x]) for x in j.unique()]
+
+
+class Chains:
+    """Chain functions of the ring kernels of any order on the z axis: one basis, eta = 1, in
+    dtype on device.
+
+    For variables 1..m with degrees l and totals A (angular.paths), couplings 0..m-1 with parts p,
+
+        Y_m(u)[M, i, j] = sqrt(2 A_(m-1) + 1) sum_mu half(l, A)[mu, M] phi_(nu_m)(u)
+                          int prod_(k<m) phi_(nu_k)(u_k) [T(u_1) T(u_2 - u_1) .. T(u - u_(m-1))]_ij,
+
+    is held by its values on the z axis in the basis Q of _space, [.., n_rad^m, d]. A step
+    convolves with the next coupling in k-space (Hankel transforms of the degrees J of _space),
+    multiplies by the next basis function and couples its degree. Functions of up to two
+    variables are kept; clear() frees them.
     """
 
     def __init__(
@@ -202,111 +252,152 @@ class Order5:
         device: torch.device | str = "cpu",
     ):
         self.basis = basis
-        self.channels: dict[tuple[int, ...], list[Channel]] = {}
-        for ch in channels(5, basis.l_max, dtype, device):
-            self.channels.setdefault(ch.degrees, []).append(ch)
         self._to = {"dtype": dtype, "device": device}
-        self._rad, last = _Radial(basis, quadrature), _Radial(basis, quadrature, _PANEL5)
-        degrees = range(basis.l_max + 1)
-        self._bessel = [last.bessel(j).to(**self._to) for j in range(2 * basis.l_max + 5)]
-        self._omega = {
-            p: (last.k2w * t / (2 * math.pi**2)).to(**self._to) for p, t in last.t_hat.items()
+        self._inner, self._last = (
+            _Radial(basis, quadrature),
+            _Radial(basis, quadrature, _JOIN_PANEL),
+        )
+        self._spaces: dict[tuple[int, int], tuple] = {}
+        self._kept: dict[tuple, Tensor] = {}
+        self.omega = {
+            p: (self._last.k2w * t / (2 * math.pi**2)).to(**self._to)
+            for p, t in self._last.t_hat.items()
         }
-        self._rw = [
-            (basis.radial(l, self._rad.r) * self._rad.r2w[:, None]).to(**self._to) for l in degrees
-        ]
-        a = product_coefficients(basis.l_max + 2)
-        self._theta = [_angular(l, a).to(**self._to) for l in degrees]
-        self._axis = {
-            (big_l, s): tuple(x.to(**self._to) for x in _axis(big_l, s))
-            for big_l in range(2 * basis.l_max + 1)
-            for s in (1, -1)
-        }
-        self._w = {
-            (l1, l2, big_l): invariant(l1, l2, big_l, dtype, device)
-            for l1 in degrees
-            for l2 in degrees
-            for big_l in range(abs(l1 - l2), l1 + l2 + 1)
-        }
-        self._z: dict[tuple, Tensor] = {}
-        self._tables: dict[tuple, dict[int, Tensor]] = {}
 
-    def _table(self, lc: int, lp: int, parts: tuple[str, str]) -> dict[int, Tensor]:
-        """{L: X [n_rad^2, n_k d]}: transform at k z^ of phi_(beta_p lp mu_p) Z_(beta_c lc mu_c),
-        coupled by W^(lc lp L), in the basis Q of _axis, divided by (-i)^(lc + lp mod 2).
-        """
-        key = (lc, lp, parts)
-        if key in self._tables:
-            return self._tables[key]
-        if (lc, parts) not in self._z:
-            self._z[lc, parts] = self._rad.z(lc, parts).to(**self._to)
-        z, n, top, par = self._z[lc, parts], self.basis.n_rad, lc + lp + 4, (lc + lp) % 2
-        x, w = sphere_rule(2 * top, **self._to)
-        y = solid_harmonics_recurrence(top, x)
-        # F-hat(k z^) = sum_J 4 pi (-i)^J Y_J^0(z^) [Hankel transform of the component Y_J^0]
-        js = range(top + 1)
-        f = [
-            (-1) ** ((j - par) // 2) * math.sqrt(4 * math.pi * (2 * j + 1)) * (j % 2 == par)
-            for j in js
-        ]
-        y0 = y[:, [j * j + j for j in js]] * torch.tensor(f, **self._to)
-        ang = torch.einsum("mikpq,nq->nmikp", self._theta[lc], y[:, : (lc + 5) ** 2])
-        ang = torch.einsum("n,na,nmikp,nj->maikpj", w, y[:, lp * lp : (lp + 1) ** 2], ang, y0)
-        coupled = {}
-        for big_l in range(abs(lc - lp), lc + lp + 1):
-            q = self._axis[big_l, (-1) ** (lc + lp + big_l)][0].view(2 * big_l + 1, 3, 3, -1)
-            coupled[big_l] = torch.einsum("Mikd,abM,abikpj->dpj", q, self._w[lc, lp, big_l], ang)
-        prod = (z[:, :, None, :] * self._rw[lp][:, None, :, None]).flatten(1)
-        out = dict.fromkeys(coupled, 0)
-        for j in range(par, top + 1, 2):
-            h = (self._bessel[j] @ prod).view(-1, n, n, z.shape[-1])
-            # the component of degree J of F couples to L only for |J - L| <= 2 (S has degree 2)
-            for big_l in [big_l for big_l in coupled if abs(j - big_l) <= 2]:
-                out[big_l] = out[big_l] + torch.einsum("kxyp,dp->xykd", h, coupled[big_l][..., j])
-        self._tables[key] = {big_l: x.reshape(n * n, -1) for big_l, x in out.items()}
-        return self._tables[key]
+    def clear(self) -> None:
+        """Forget the kept functions."""
+        self._kept.clear()
+
+    def space(self, big_l: int, sign: int) -> tuple[Tensor, Tensor, list[tuple[int, Tensor]]]:
+        """_space in dtype on device, kept."""
+        if (big_l, sign) not in self._spaces:
+            q, lam, split = _space(big_l, sign)
+            split = [(j, v.to(**self._to)) for j, v in split]
+            self._spaces[big_l, sign] = q.to(**self._to), lam.to(**self._to), split
+        return self._spaces[big_l, sign]
+
+    def _hankel(self, x: Tensor, split: list, rad: _Radial, forward: bool) -> Tensor:
+        """Transform of axis values x [n_r, C, d] to the k-rule of rad, over (-i)^parity, or
+        back from the k-rule of the inner rule (x over (-i)^parity)."""
+        out = 0
+        for j, v in split:
+            b = rad.bessel(j).to(**self._to)
+            if forward:
+                kernel = 4 * math.pi * b * rad.r2w.to(**self._to)
+            else:
+                kernel = (b * rad.k2w.to(**self._to)[:, None]).T / (2 * math.pi**2)
+            y = (kernel @ (x @ v).flatten(1)).view(-1, x.shape[1], v.shape[1])
+            out = out + (-1) ** ((j - split[0][0]) // 2) * (y @ v.T)
+        return out * (-1) ** ((split[0][0] - split[0][0] % 2) // 2)
+
+    def _real(self, degrees: tuple[int, ...], totals: tuple[int, ...], parts: tuple) -> Tensor:
+        """Y_m on the nodes of the r-rule, [n_r, n_rad^m, d]."""
+        key = (degrees, totals, parts)
+        if key in self._kept:
+            return self._kept[key]
+        l, r = degrees[-1], self._inner.r
+        rl = (math.sqrt((2 * l + 1) / (4 * math.pi)) * self.basis.radial(l, r)).to(**self._to)
+        if len(degrees) == 1:
+            start = torch.zeros(2 * l + 1, 3, 3, dtype=torch.float64)
+            start[l] = _S_Z
+            start = self.space(l, 1)[0].T @ start.flatten().to(**self._to)
+            x = (rl * radial(r, 1.0, parts[0]).to(**self._to)[:, None])[:, :, None] * start
+        else:
+            before = totals[-2] if len(totals) > 1 else degrees[0]
+            signs = (-1) ** (sum(degrees[:-1]) + before), (-1) ** (sum(degrees) + totals[-1])
+            q0, lam, split = self.space(before, signs[0])
+            x = self._hankel(
+                self._real(degrees[:-1], totals[:-1], parts[:-1]), split, self._inner, True
+            )
+            t_hat = self._inner.t_hat[parts[-1]].to(**self._to)
+            x = self._hankel(x * t_hat[:, None, None] * lam, split, self._inner, False)
+            w = invariant(before, l, totals[-1], **self._to)[:, l, :]
+            q1 = self.space(totals[-1], signs[1])[0]
+            couple = torch.einsum(
+                "nxe,mn,mxd->ed", q1.view(w.shape[1], 9, -1), w, q0.view(w.shape[0], 9, -1)
+            )
+            x = torch.einsum("rcd,ed,rb->rcbe", x, math.sqrt(2 * totals[-1] + 1) * couple, rl)
+            x = x.flatten(1, 2)
+        if len(degrees) <= 2:
+            self._kept[key] = x
+        return x
+
+    def side(self, degrees: tuple[int, ...], totals: tuple[int, ...], parts: tuple) -> Tensor:
+        """Transform of Y_m at the nodes k z^ of the last k-rule, over (-i)^parity,
+        [n_rad^m, n_k d]."""
+        key = ("side", degrees, totals, parts)
+        if key in self._kept:
+            return self._kept[key]
+        total = totals[-1] if totals else degrees[0]
+        split = self.space(total, (-1) ** (sum(degrees) + total))[2]
+        x = self._hankel(self._real(degrees, totals, parts), split, self._last, True)
+        x = x.transpose(0, 1).flatten(1)
+        if len(degrees) <= 2:
+            self._kept[key] = x
+        return x
 
 
-def _terms(order: int, weights: Mapping[Pattern, float | Fraction] | None) -> dict:
-    """{parts of the n couplings: weight} of sum_xi weights[xi] psi_n^xi, or of psi_n."""
-    if weights is None:
-        return {("full",) * order: 1.0}
-    return {tuple(_PART[x] for x in xi): float(w) for xi, w in weights.items()}
+def join(
+    chains: Chains,
+    left: tuple[tuple[int, ...], tuple[int, ...]],
+    right: tuple[tuple[int, ...], tuple[int, ...]],
+    weights: Mapping[Pattern, float | Fraction] | None = None,
+) -> Tensor:
+    """Coefficients (n_rad,) * (n - 1) of sum_xi weights[xi] psi_n^xi (psi_n if None) along
+    sqrt(2L + 1) sum_M half(left)[.., M] half(right)[.., M], n = a + b + 1.
+
+    left = (degrees, totals) of variables 1..a, right those of variables n-1, .., a+1 (from the
+    end), both ending at the total L; the result has its variables in order. The two sides are
+    joined through coupling a in k-space on the z axis,
+    (2 pi^2)^-1 int k^2 t_hat(k) sum_(M, i, j) Y_left[M, i, j] S(z^)_jj Y_right[M, i, j] dk.
+    """
+    (ld, lt), (rd, rt) = left, right
+    a, b, n = len(ld), len(rd), chains.basis.n_rad
+    big_l = lt[-1] if lt else ld[0]
+    lam = chains.space(big_l, (-1) ** (sum(ld) + big_l))[1]
+    # the left sides (couplings 0..a-1) and middle couplings a of every right side (n-1..a+1)
+    sides: dict[tuple[str, ...], list[tuple[tuple[str, ...], str, float]]] = {}
+    for parts, w in _terms(a + b + 1, weights).items():
+        sides.setdefault(parts[:a:-1], []).append((parts[:a], parts[a], w))
+    c = 0
+    for back, combos in sides.items():
+        fwd = sum(
+            w * chains.side(ld, lt, f).view(n**a, -1, len(lam)) * (chains.omega[m][:, None] * lam)
+            for f, m, w in combos
+        )
+        c = c + fwd.flatten(1) @ chains.side(rd, rt, back).T
+    c = c.view((n,) * (a + b)).permute(*range(a), *range(a + b - 1, a - 1, -1))
+    return (c / math.sqrt(2 * big_l + 1)).contiguous()
 
 
-def order5(
-    tables: Order5,
-    degrees: tuple[int, int, int, int],
+def ring(
+    chains: Chains,
+    degrees: tuple[int, ...],
     weights: Mapping[Pattern, float | Fraction] | None = None,
 ) -> list[Tensor]:
-    """c^sigma (n_rad,) * 4 of tables.channels[degrees] (L ascending) for
-    sum_xi weights[xi] psi_5^xi, or psi_5 if weights is None; dtype and device of tables, eta = 1.
+    """c^sigma (n_rad,) * (n - 1) of the channels of order n >= 5 with these degrees, in the order
+    of angular.intermediates, for sum_xi weights[xi] psi_n^xi (psi_n if None); dtype and device
+    of chains, eta = 1.
     """
-    l1, l2, l3, l4 = degrees
-    n = tables.basis.n_rad
-    # the left sides (couplings 0, 1) and middle couplings 2 of every right side (couplings 4, 3)
-    sides: dict[tuple[str, ...], list[tuple[tuple[str, ...], str, float]]] = {}
-    for parts, w in _terms(5, weights).items():
-        sides.setdefault(parts[:2:-1], []).append((parts[:2], parts[2], w))
-    out = []
-    for ch in tables.channels[tuple(degrees)]:
-        (big_l,) = ch.intermediate
-        lam = tables._axis[big_l, (-1) ** (l1 + l2 + big_l)][1]
-        left = [
-            sum(
-                w
-                * tables._table(l1, l2, f)[big_l].view(n * n, -1, len(lam))
-                * (tables._omega[m][:, None] * lam)
-                for f, m, w in combos
-            ).flatten(1)
-            for combos in sides.values()
-        ]
-        right = [tables._table(l4, l3, b)[big_l] for b in sides]
-        c = (torch.cat(left, 1) @ torch.cat(right, 1).T).view(n, n, n, n).transpose(2, 3)
-        # C^sigma = s sqrt(2L + 1) sum_M W^(l1 l2 L) W^(l4 l3 L) with s = +-1 and the index swap
-        ww = torch.einsum("abM,dcM->abcd", tables._w[l1, l2, big_l], tables._w[l4, l3, big_l])
-        out.append(((2 * big_l + 1) * (ww * ch.dense()).sum() * c).contiguous())
-    return out
+    a, b = split(len(degrees) + 1)
+    out = [
+        join(
+            chains,
+            (degrees[:a], inter[: a - 1]),
+            (degrees[::-1][:b], inter[::-1][: b - 1]),
+            weights,
+        )
+        for inter in intermediates(degrees)
+    ]
+    if len(degrees) > 4:
+        return out
+    # order 5: the channel tensors of angular.tensor have their own signs
+    signs = []
+    for (big_l,) in intermediates(degrees):
+        first, second = half(degrees[:2], (big_l,)), half(degrees[:1:-1], (big_l,))
+        mine = math.sqrt(2 * big_l + 1) * np.einsum("abm,dcm->abcd", first, second)
+        signs.append(float(np.sign((mine * tensor(degrees, (big_l,))).sum())))
+    return [sign * c for sign, c in zip(signs, out, strict=True)]
 
 
 def project(
@@ -316,14 +407,15 @@ def project(
     quadrature: Quadrature = Quadrature(),
 ) -> list[Tensor]:
     """c^sigma of sum_xi weights[xi] psi_n^xi (Eqs. eq:pattern_kernel, eq:assigned_projected), or of
-    psi_n (Eq. eq:ring_kernel) if weights is None, n in {3, 4, 5}; float64, CPU, eta = 1.
+    psi_n (Eq. eq:ring_kernel) if weights is None, n >= 3; float64, CPU, eta = 1.
 
-    Order 5 holds n_rad^4 numbers per channel: for l_max above 2 use Order5 and order5, one
-    tuple of degrees at a time.
+    From order 5 a channel holds n_rad^(n - 1) numbers: beyond small l_max use Chains and
+    ring, one tuple of degrees at a time.
     """
-    if order == 5:
-        tables = Order5(basis, quadrature)
-        return [c for d in sorted(tables.channels) for c in order5(tables, d, weights)]
+    if order >= 5:
+        chains = Chains(basis, quadrature)
+        tuples = sorted({d for d, _ in channel_labels(order, basis.l_max)})
+        return [c for d in tuples for c in ring(chains, d, weights)]
     terms = _terms(order, weights)
     rad = _Radial(basis, quadrature)
     a = product_coefficients(basis.l_max + 2)
@@ -365,7 +457,7 @@ def project(
 
 def compute(order: int, basis: RadialBasis, assigned: bool = True) -> list[Tensor]:
     """Coefficients of the assigned kernel psi_n^lambda (Definition def:kept), or of psi_n if not
-    assigned, n in {3, 4, 5}; float64, CPU, eta = 1.
+    assigned, n >= 3; float64, CPU, eta = 1.
     """
     return project(order, basis, patterns.weights(order) if assigned else None)
 
@@ -380,7 +472,7 @@ def reverse(order: int, coefficients: list[Tensor], l_max: int) -> list[Tensor]:
     dims = tuple(range(order - 2, -1, -1))
     out = []
     for ch in chans:
-        i = index[ch.degrees[::-1], ch.intermediate]
+        i = index[ch.degrees[::-1], ch.intermediate[::-1]]
         sign = (chans[i].dense().permute(dims) * ch.dense()).sum()
         out.append(sign * coefficients[i].permute(dims))
     return out

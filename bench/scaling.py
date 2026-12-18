@@ -271,9 +271,9 @@ def _convergence(cache: Path, refs: list[dict]) -> dict:
 
 
 def document(records: list[dict], system: str) -> dict:
-    """The JSON of a record file: LEGEND, the SHA-256 (16 hex digits) of the sources and data
-    files, and the records."""
-    files = [*_ROOT.glob("src/dualectic/**/*.py"), *_ROOT.glob("src/dualectic/data/*.npz")]
+    """The JSON of a record file: LEGEND, the SHA-256 (16 hex digits) of the sources, and the
+    records."""
+    files = [*_ROOT.glob("src/dualectic/**/*.py")]
     files += [*_ROOT.glob("bench/*.py"), _ROOT / "bench" / "data" / "water64.txt"]
     sources = {
         str(p.relative_to(_ROOT)): hashlib.sha256(p.read_bytes()).hexdigest()[:16]

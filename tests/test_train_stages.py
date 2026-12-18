@@ -363,15 +363,20 @@ def test_init_from_a_short_range_model(tmp_path):
 
 
 def test_ring_order_5(tmp_path):
-    """--n-max 5 trains with the order-5 factors of --rank5; the model file keeps the rank."""
+    """--n-max 5 trains with the factors of --rank-high; the model file keeps the rank."""
     _fit(tmp_path, "five", "--n-max", "5", "--epochs", "1", *FAST)
     model, *_ = train.load(tmp_path / "five" / "best.pt")
-    assert model.n_max == 5 and model.rank5 == 12 and len(model.series) == 4
-    assert core.spec(model)["rank5"] == 12 and "rank5" not in core.spec(configs.model(n_max=4))
+    assert model.n_max == 5 and model.rank_high == 12 and len(model.series) == 4
+    spec = core.spec(model)
+    assert spec["rank_high"] == 12 and "rank_high" not in core.spec(configs.model(n_max=4))
     record = json.loads((tmp_path / "five" / "log.jsonl").read_text().splitlines()[-1])
     assert np.isfinite(record["val"]["loss"])
-    with pytest.raises(FileNotFoundError, match="make_factors5.py"):
-        _fit(tmp_path, "none", "--n-max", "5", "--rank5", "7", "--epochs", "0", *FAST)
+    with pytest.raises(FileNotFoundError, match="make_ring_factors.py"):
+        _fit(tmp_path, "none", "--n-max", "5", "--rank-high", "7", "--epochs", "0", *FAST)
+    with pytest.raises(FileNotFoundError, match="make_ring_factors.py"):
+        _fit(tmp_path, "six", "--n-max", "6", "--epochs", "0", *FAST)
+    with pytest.raises(SystemExit):
+        _fit(tmp_path, "one", "--n-max", "1", "--epochs", "0", *FAST)
 
 
 def test_omega0_option(tmp_path):

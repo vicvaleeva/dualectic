@@ -11,8 +11,8 @@ one evaluation of the energy but not in general: they are either given as input,
 model, predicted by the ACE from the surroundings of each atom, so that they change as the atoms
 move. The oscillators are coupled by dipole fields damped by a Gaussian of width 1/η. The energy
 of the coupled oscillators is expanded in rings: a **ring of order n** is a closed loop of n
-couplings through n atoms. ***dualectic*** keeps the orders n = 2, 3, 4, and optionally 5
-([Ring order 5](#ring-order-5)):
+couplings through n atoms. ***dualectic*** keeps the orders n = 2, 3, 4, and optionally more
+([Larger rings](#larger-rings)):
 
     E_LR = -(ω0 / 2π) Σ_{n=2}^{n_max} κ_n s_n E_n,    κ_n = ∫_0^∞ dx / (1 + x²)^n,
 
@@ -54,7 +54,7 @@ one NVIDIA H100 at the largest size that fit (98 304 to 786 432 atoms).
 
 | setting | default | how to choose |
 |---|---|---|
-| `n_max` | 4 | 2 is the pairwise term alone. Truncating at 4 changed the energy by -0.58 % (water) and -2.0 % (bundle), the forces by 1.3 % and 2.1 % of their root mean square. 5 adds the rings of five atoms ([below](#ring-order-5)). |
+| `n_max` | 4 | 2 is the pairwise term alone. Truncating at 4 changed the energy by -0.58 % (water) and -2.0 % (bundle), the forces by 1.3 % and 2.1 % of their root mean square. 5 and more add larger rings ([below](#larger-rings)). |
 | `l_max` | 8 (`RadialBasis`), 5 (training) | Error of the forces apart from the truncation: 0.56 / 0.61 % (water / bundle) at 4, 0.20 / 0.12 % at 8; of the energy at most 0.051 %. Time: 1.9, 2.8, 5.1, 9.4, 15 µs/atom for l_max 4 to 8. |
 | `rank` | 16 | As in the paper. `None` uses the uncompressed coefficients; `scripts/precompute/make_factors.py` makes other ranks. |
 | η, ω0 | 1/η = 2.5 Å, ω0 = 0.43 Ha | The paper's values; the shipped coefficients hold for every η. Learned in training. |
@@ -89,33 +89,57 @@ pseudo-MBD (which exists only while the upper end lies below 1). Then use smalle
 polarisabilities; or fit to data, where the learned s_n fit the truncated series rather than sum
 it (`--order-weights`: starting n s_n, `--delta`: how far they move); or use `--n-max 2`.
 
-## Ring order 5
+## Larger rings
 
-`n_max=5` (in training `--n-max 5`) adds the rings through five atoms. The paper does not use
-it.
+`n_max=5` (in training `--n-max 5`) adds the rings through five atoms, `n_max=6` those through
+six, and so on. The paper does not use them.
 
 ```python
-model = Dualectic(RadialBasis(l_max=4), n_max=5)  # rank5=12 is the default
+model = Dualectic(RadialBasis(l_max=4), n_max=5)  # rank_high=12 is the default
 ```
 
-**Tables.** Order 5 reads its own table of compressed coefficients (factors). Rank 12 is
-shipped for l_max up to 4. For a larger l_max, or another rank, compute the table once:
+**Tables.** Every order from 5 reads its own table of compressed coefficients (factors). Order 5
+at rank 12 is shipped for l_max up to 4. Any other order, l_max or rank you compute once:
 
 ```sh
 export DUALECTIC_DATA=~/dualectic-data   # optional: where your tables are kept
-python scripts/precompute/make_factors5.py fit work5 --rank 12 --l-max 5
-python scripts/precompute/make_factors5.py assemble work5 --rank 12 --l-max 5
+python scripts/precompute/make_ring_factors.py fit work --order 6 --rank 12 --l-max 2
+python scripts/precompute/make_ring_factors.py assemble work --order 6 --rank 12 --l-max 2
 ```
 
-`fit` writes one result file per group of channels into the directory `work5`; it can be stopped
-and run again, and `--shard i/n` splits the work over n jobs. `assemble` writes the table to
-`$DUALECTIC_DATA` if that is set, otherwise into the installed package. A table made at one
-l_max serves every smaller l_max. After that, `Dualectic(RadialBasis(l_max=5), n_max=5)` and
-`--n-max 5 --l-max 5` find it; `rank5=` and `--rank5` choose another rank. The fits took about
-4 core-hours at l_max 4, 6 at l_max 5 and 36 at l_max 8 (rank 12; the time to compute the
-coefficients comes on top), with 8 GB of memory per job at l_max 8.
+`fit` writes one result file per group of channels into the directory `work`; it can be stopped
+and run again, and `--shard i/n` splits the work over n jobs of one core each. It computes the
+coefficients of one group, compresses them and drops them, so the uncompressed coefficients are
+never stored. `assemble` writes the table to `$DUALECTIC_DATA` if that is set, otherwise into
+the installed package. A table made at one l_max serves every smaller l_max. After that,
+`Dualectic(RadialBasis(l_max=2), n_max=6)` and `--n-max 6 --l-max 2` find it. `rank_high=` and
+`--rank-high` choose another rank; it is one rank for all orders from 5, so `n_max=6` needs the
+tables of orders 5 and 6 at that rank.
 
-Orders above 5 are not implemented.
+**Size of the job.** The number of channels grows quickly with the order and with l_max, and
+before compression a channel of order n holds 16^(n-1) numbers (8 MB at order 6, 134 MB at
+order 7, 2 GB at order 8):
+
+| channels | l_max 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|
+| order 5 | 10 | 55 | 204 | 585 | 1,406 |
+| order 6 | 26 | 327 | 2,212 | 10,113 | |
+| order 7 | 76 | 2,177 | 26,712 | | |
+| order 8 | 232 | 15,465 | | | |
+
+Order 5 at rank 12: the fits took about 4 core-hours at l_max 4, 6 at l_max 5 and 36 at l_max 8
+(the time to compute the coefficients comes on top), with 8 GB of memory per job at l_max 8.
+Order 6 at rank 12 and l_max 1 (26 channels) took 68 core-minutes with `--steps 1000` and 1.8 GB
+of memory per job, on a laptop that ran other jobs at the same time. Not run: l_max 2 has 13
+times as many channels and l_max 4 390 times as many, so expect at least 15 and 450 core-hours
+(estimates from the channel counts); and order 7, where one channel is 16 times larger again.
+
+`--steps` (on `fit` and `assemble`, default 20,000) limits the steps of each fit. Some channels
+never converge and run to the limit, which from order 6 takes most of the time: one such channel
+took 23 minutes at the default and 2 minutes with `--steps 1000`, with the same error to three
+digits. The shipped order-5 table was made with the default.
+
+Orders from 6 run in plain PyTorch, without the faster kernels of the lower orders.
 
 ## Training
 
@@ -135,8 +159,8 @@ baseline of per-element constant energies. Stage 1 (the first 3/4 of the epochs,
 | option | default | meaning |
 |---|---|---|
 | `--alpha EL=BOHR3 ...` | required unless `--n-max 0` | starting polarisability per element, bohr³ |
-| `--n-max` | 4 | last ring order; 2 pairwise only; 0 trains the ACE alone; 5 needs the order-5 table for `--l-max` ([Ring order 5](#ring-order-5)) |
-| `--rank5` | 12 | rank of the order-5 table |
+| `--n-max` | 4 | last ring order; 2 pairwise only; 0 trains the ACE alone; from 5 each order needs its table for `--l-max` ([Larger rings](#larger-rings)) |
+| `--rank-high` | 12 | rank of the tables of orders 5 and above |
 | `--l-max` | 5 | angular cutoff of the rings |
 | `--ace C,R,L,NU,RANK,CUT` | 16,8,3,3,8,5.0 | ACE channels, radial functions, l_max, correlation order, rank, cutoff (Å) |
 | `--valid FILE`, `--valid-fraction` | 0.05 | validation structures |

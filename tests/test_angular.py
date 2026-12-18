@@ -17,6 +17,7 @@ from dualectic.decomposition import solid
 from dualectic.decomposition.angular import (
     channel_labels,
     channels,
+    intermediates,
     invariant,
     product_coefficients,
     solid_harmonics,
@@ -244,11 +245,59 @@ def test_channels_of_order_three():
         assert channel.index.tolist() == [[mu, mu] for mu in range(2 * l + 1)]
 
 
-def test_higher_orders_are_not_implemented():
-    with pytest.raises(NotImplementedError):
-        channels(6, 2)
-    with pytest.raises(NotImplementedError):
-        channel_labels(6, 2)
+def _invariants(degrees: tuple[int, ...]) -> int:
+    """Number of rotation invariants of the product of the degrees: the mean of the product of
+    the characters over SO(3)."""
+    theta, w = np.polynomial.legendre.leggauss(8 * (sum(degrees) + 2))
+    theta, w = math.pi / 2 * (theta + 1), math.pi / 2 * w
+    chi = [sum(np.cos(m * theta) for m in range(-l, l + 1)) for l in degrees]
+    return round(float((w * (1 - np.cos(theta)) * np.prod(chi, axis=0)).sum() / math.pi))
+
+
+@pytest.mark.parametrize(
+    ("order", "l_max", "count"),
+    [(5, 1, 10), (5, 4, 585), (6, 1, 26), (6, 2, 327), (6, 3, 2212), (7, 1, 76), (8, 1, 232)],
+)
+def test_number_of_channels_of_higher_orders(order, l_max, count):
+    """Every invariant of every tuple of degrees of even sum, once."""
+    labels = channel_labels(order, l_max)
+    assert len(labels) == count == len(set(labels))
+    per_tuple: dict[tuple[int, ...], int] = {}
+    for degrees, intermediate in labels:
+        assert len(degrees) == order - 1 and len(intermediate) == order - 4
+        per_tuple[degrees] = per_tuple.get(degrees, 0) + 1
+    even = [d for d in itertools.product(range(l_max + 1), repeat=order - 1) if sum(d) % 2 == 0]
+    assert {d: _invariants(d) for d in even if _invariants(d)} == per_tuple
+    assert list(per_tuple) == sorted(per_tuple)
+    for degrees in per_tuple:
+        assert [i for d, i in labels if d == degrees] == intermediates(degrees)
+
+
+@pytest.mark.parametrize(("order", "l_max"), [(5, 2), (6, 2), (7, 1)])
+def test_channels_of_higher_orders(order, l_max):
+    """Invariant under rotations and the inversion, orthonormal within a tuple of degrees; the
+    reversed channel is the channel of the reversed label up to its sign."""
+    maps = [-torch.eye(3, dtype=F64), *_rotations(order, 2)]
+    wigner = [_wigner(l_max, q) for q in maps]
+    chans = channels(order, l_max)
+    by_label = {(ch.degrees, ch.intermediate): ch.dense() for ch in chans}
+    groups: dict[tuple[int, ...], list[torch.Tensor]] = {}
+    for ch in chans:
+        c = ch.dense()
+        assert c.shape == tuple(2 * l + 1 for l in ch.degrees)
+        assert all((_moved(c, ch.degrees, d) - c).abs().max() < 1e-13 for d in wigner)
+        groups.setdefault(ch.degrees, []).append(c.flatten())
+        back = by_label[ch.degrees[::-1], ch.intermediate[::-1]]
+        overlap = (c.permute(*range(order - 2, -1, -1)) * back).sum()
+        assert abs(abs(overlap) - 1) < 1e-13
+    for cs in groups.values():
+        gram = torch.stack(cs) @ torch.stack(cs).T
+        assert (gram - torch.eye(len(cs), dtype=F64)).abs().max() < 1e-13
+
+
+def test_orders_below_three_have_no_channels():
+    with pytest.raises(ValueError):
+        channel_labels(2, 2)
 
 
 @pytest.mark.parametrize("order", [3, 4])

@@ -15,9 +15,10 @@ cosine of at most _ANGLE with the residual, or no damping lowers the objective; 
 
 Layout: per ring order a list over angular.channels(n, l_max) of the n - 1 factors
 U^{sigma,m} [n_rad, R_sigma] (input of contract.contract_cp). Units eta = 1; for eta every factor
-is multiplied by eta^(3(n+1)/(2(n-1))). Order 5 channels go by angular.channel_labels.
+is multiplied by eta^(3(n+1)/(2(n-1))). Channels go by angular.channel_labels.
 
-Files: orders 3 and 4 share factors_*_r{rank}.npz, order 5 has factors5_*_r{rank}.npz. A file
+Files: orders 3 and 4 share factors_*_r{rank}.npz, an order n >= 5 has factors{n}_*_r{rank}.npz
+(scripts/precompute/make_ring_factors.py; its uncompressed coefficients are not stored). A file
 is read from the directory $DUALECTIC_DATA if it is there, else from the package; files are
 written to $DUALECTIC_DATA if set, else to the package.
 
@@ -124,9 +125,10 @@ def _hadamard(grams: Sequence[Tensor], skip: tuple[int, ...]) -> Tensor:
 
 
 def _balanced(factors: list[Tensor]) -> list[Tensor]:
-    """Same CP form with columns of equal norm in every factor."""
+    """Same CP form with columns of equal norm in every factor; a term that vanished is kept."""
     norms = torch.stack([f.norm(dim=0) for f in factors])
     scale = norms.prod(0) ** (1 / len(factors)) / norms
+    scale = torch.where(norms.prod(0) > 0, scale, torch.ones_like(scale))
     return [f * s for f, s in zip(factors, scale, strict=True)]
 
 
@@ -176,13 +178,15 @@ def _objective(x: Tensor, factors: list[Tensor], ridge: float) -> tuple[Tensor, 
     return residual, 0.5 * (float(residual.square().sum()) + ridge * penalty)
 
 
-def _gauss_newton(x: Tensor, factors: list[Tensor]) -> tuple[list[Tensor], int, bool]:
+def _gauss_newton(
+    x: Tensor, factors: list[Tensor], limit: int = _STEPS
+) -> tuple[list[Tensor], int, bool]:
     """Levenberg-Marquardt Gauss-Newton (H + mu diag H)
     with the ridge; returns factors, steps, converged."""
     shapes = [f.shape for f in factors]
     residual = _full(factors) - x
     mu, nu = 1e-3, 2.0
-    for step in range(_STEPS):
+    for step in range(limit):
         squares = float(residual.square().sum())
         if squares == 0:
             return factors, step, True
@@ -218,7 +222,7 @@ def _gauss_newton(x: Tensor, factors: list[Tensor]) -> tuple[list[Tensor], int, 
             mu, nu = mu * nu, 2 * nu
         else:
             return factors, step, True
-    return factors, _STEPS, False
+    return factors, limit, False
 
 
 def _starts(x: Tensor, rank: int, generator: torch.Generator) -> list[list[Tensor]]:
@@ -237,7 +241,7 @@ def _starts(x: Tensor, rank: int, generator: torch.Generator) -> list[list[Tenso
     return [first] + [[normal(n, rank) for n in x.shape] for _ in range(_STARTS - 1)]
 
 
-def fit_cp(x: Tensor, rank: int, seed: int) -> Fit:
+def fit_cp(x: Tensor, rank: int, seed: int, limit: int = _STEPS) -> Fit:
     """CP fit of rank to x (n_1, .., n_m), m >= 2: ALS then Gauss-Newton from _STARTS seeded starts.
 
     Returns the smallest ||x - fit||_F / ||x||_F; factors [n_k, rank] in the dtype and device of x.
@@ -245,9 +249,9 @@ def fit_cp(x: Tensor, rank: int, seed: int) -> Fit:
     generator = torch.Generator().manual_seed(seed)
     best = None
     for start in _starts(x, rank, generator):
-        factors, steps, converged = _gauss_newton(x, _balanced(_als(x, start)))
+        factors, steps, converged = _gauss_newton(x, _balanced(_als(x, start)), limit)
         error = float((x - _full(factors)).norm() / x.norm())
-        if best is None or error < best.error:
+        if best is None or math.isnan(best.error) or error < best.error:
             best = Fit(factors, error, steps, converged)
     return best._replace(factors=_balanced(best.factors))
 
@@ -258,14 +262,14 @@ def _roots(g: Tensor) -> tuple[Tensor, Tensor]:
     return (q * e.sqrt()) @ q.T, (q / e.sqrt()) @ q.T
 
 
-def fit(c: Tensor, metrics: Sequence[Tensor], rank: int, seed: int) -> Fit:
+def fit(c: Tensor, metrics: Sequence[Tensor], rank: int, seed: int, limit: int = _STEPS) -> Fit:
     """Factors U^m [n_rad, rank] of Eq. eq:sacp fitted to c (shape (n_rad,) * m, m = len(metrics))
     in ||(G_1^(1/2) x .. x G_m^(1/2)) (c - fit)||_F, and that error relative to the weighted norm
     of c; dtype and device of c.
 
     m = 2: truncated SVD of G_1^(1/2) c G_2^(1/2) mapped back (Section subsec:compression), singular
-    values split evenly, zero columns beyond n_rad. m >= 3: fit_cp of the weighted tensor.
-    Determined by the seed.
+    values split evenly, zero columns beyond n_rad. m >= 3: fit_cp of the weighted tensor, at
+    most limit Gauss-Newton steps per start. Determined by the seed.
     """
     roots = [_roots(g) for g in metrics]
     x = c
@@ -281,7 +285,7 @@ def fit(c: Tensor, metrics: Sequence[Tensor], rank: int, seed: int) -> Fit:
         ]
         result = Fit(weighted, float(s[rank:].square().sum().sqrt() / x.norm()), 0, True)
     else:
-        result = fit_cp(x, rank, seed)
+        result = fit_cp(x, rank, seed, limit)
     factors = [inverse @ f for (_, inverse), f in zip(roots, result.factors, strict=True)]
     return result._replace(factors=factors)
 
@@ -295,9 +299,9 @@ def label(channel: Channel) -> str:
     return _label(channel.degrees, channel.intermediate)
 
 
-def _seed(seed: int, order: int, channel: Channel) -> int:
+def _seed(seed: int, order: int, degrees: tuple[int, ...], intermediate: tuple[int, ...]) -> int:
     """Seed of one channel's fit from the set seed and the channel label (independent of l_max)."""
-    entropy = [seed, order, *channel.degrees, *channel.intermediate]
+    entropy = [seed, order, *degrees, *intermediate]
     return int(np.random.SeedSequence(entropy).generate_state(1)[0])
 
 
@@ -321,7 +325,8 @@ def compress(order: int, basis: RadialBasis, ranks: Sequence[int], seed: int) ->
                 reverse = fits[j].factors[::-1]
                 fits.append(fits[j]._replace(factors=[sign * reverse[0], *reverse[1:]]))
                 continue
-        fits.append(fit(c, [metrics[l] for l in ch.degrees], rank, _seed(seed, order, ch)))
+        start = _seed(seed, order, ch.degrees, ch.intermediate)
+        fits.append(fit(c, [metrics[l] for l in ch.degrees], rank, start))
     return fits
 
 
@@ -338,8 +343,8 @@ def data_dir() -> Path:
 
 
 def _name(basis: RadialBasis, rank: int, order: int) -> str:
-    """File name of the factors: orders 3 and 4 share one file, order 5 has its own."""
-    stem = "factors5" if order == 5 else "factors"
+    """File name of the factors: orders 3 and 4 share one file, a higher order has its own."""
+    stem = f"factors{order}" if order >= 5 else "factors"
     return f"{stem}_q{basis.q}_ns{basis.n_s}_ph{basis.p_h}_r{rank}.npz"
 
 
@@ -355,11 +360,11 @@ def save(
 ) -> Path:
     """Write factors {order: layout} and provenance (JSON) to data_dir(); returns the path.
 
-    factors holds orders 3 and 4, or order 5 alone (ValueError otherwise).
+    factors holds orders 3 and 4, or one higher order (ValueError otherwise).
     """
     names = {_name(basis, rank, order) for order in factors}
     if len(names) != 1:
-        raise ValueError("orders 3 and 4 and order 5 are saved in separate files")
+        raise ValueError("orders 3 and 4 and every higher order are saved in separate files")
     arrays = {
         f"u{order}_{_label(*lab)}_{m}": u.numpy()
         for order, fs in factors.items()
@@ -379,16 +384,17 @@ def load(
     dtype: torch.dtype = torch.float64,
     device: torch.device | str = "cpu",
 ) -> list[list[Tensor]]:
-    """Factors of ring order 3, 4 or 5 for the radial parameters of basis and the rank.
+    """Factors of ring order n >= 3 for the radial parameters of basis and the rank.
 
     Channels of angular.channel_labels(order, basis.l_max). Order 4 has the rank in every
-    channel and twice it in (0, 0, 0), order 3 full rank, order 5 the rank and twice it in
-    (0, 0, 0, 0; 0). Shipped: rank 16 for orders 3 and 4 (l_max <= 8), rank 12 for order 5
-    (l_max <= 4); scripts/precompute/make_factors.py and make_factors5.py make others.
+    channel and twice it in (0, 0, 0), order 3 full rank, a higher order the rank and twice it
+    in the channel of degrees zero. Shipped: rank 16 for orders 3 and 4 (l_max <= 8), rank 12
+    for order 5 (l_max <= 4); scripts/precompute/make_factors.py (orders 3, 4) and
+    make_ring_factors.py (higher orders) make others.
     FileNotFoundError if no file exists; ValueError if basis.l_max exceeds the file's.
     """
     path = _path(basis, rank, order)
-    script = "make_factors5.py" if order == 5 else "make_factors.py"
+    script = "make_ring_factors.py" if order >= 5 else "make_factors.py"
     if not path.exists():
         raise FileNotFoundError(
             f"no factors {path.name} in {data_dir()} or the package: make them with "

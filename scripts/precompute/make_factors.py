@@ -14,12 +14,9 @@ basis (first row of Table tab:radial).
 import argparse
 import dataclasses
 import datetime
-import hashlib
 import json
 import statistics
-import subprocess
 import time
-from pathlib import Path
 
 import numpy as np
 import scipy
@@ -30,16 +27,6 @@ from dualectic.decomposition import coefficients
 from dualectic.decomposition.angular import channels
 from dualectic.decomposition.basis import RadialBasis
 from dualectic.decomposition.compress import Fit, compress, label, save, stars
-
-
-def _git(*args: str) -> str | None:
-    """Output of a git command; None outside a git checkout."""
-    run = subprocess.run(["git", *args], capture_output=True, text=True)
-    return run.stdout.strip() if run.returncode == 0 else None
-
-
-def _sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def ranks_of(basis: RadialBasis, rank: int, order_3_rank: int) -> dict[int, list[int]]:
@@ -60,8 +47,8 @@ def record(
     fits: dict[int, list[Fit]],
     seconds: dict[int, float],
 ) -> dict:
-    """The provenance stored with a set: coefficient table (sha256), source of compress.py
-    (sha256), fit parameters, ranks, and per channel the weighted error, steps and convergence."""
+    """The provenance stored with a set: coefficient table, fit parameters, ranks, and per
+    channel the weighted error, steps and convergence."""
     chans = {order: channels(order, basis.l_max) for order in fits}
 
     def per_channel(order: int, values: list) -> dict:
@@ -81,17 +68,12 @@ def record(
             "capped": sum(not f.converged for f in fits[order]),
         }
 
-    table = coefficients._path(basis)
-    source = Path(compress_module.__file__).resolve()
     return {
         "basis": dataclasses.asdict(basis),
         "coefficients": (
             "dualectic.decomposition.coefficients.load (assigned kernel, units eta = 1)"
         ),
-        "coefficients_file": table.name,
-        "coefficients_sha256": _sha256(table),
-        "compress_sha256": _sha256(source),
-        "compress_git_status": _git("status", "--porcelain", "--", str(source)),
+        "coefficients_file": coefficients._path(basis).name,
         "metric": "G_l of Eq. eq:metric, depths 0, 0.25, .., 10, rho = 1",
         "rank": rank,
         "ranks": {order: per_channel(order, rs) for order, rs in ranks.items()},
@@ -109,7 +91,6 @@ def record(
         "steps": {o: per_channel(o, [f.steps for f in fs]) for o, fs in fits.items()},
         "converged": {o: per_channel(o, [f.converged for f in fs]) for o, fs in fits.items()},
         "summary": {order: summary(order) for order in fits},
-        "git_head": _git("rev-parse", "HEAD"),
         "numpy": np.__version__,
         "scipy": scipy.__version__,
         "torch": torch.__version__,

@@ -9,22 +9,26 @@ import torch
 
 from dualectic.decomposition import coefficients
 from dualectic.decomposition.angular import (
+    channel_labels,
     channels,
+    half,
+    paths,
     solid_harmonics,
     sphere_rule,
     spherical_harmonics,
 )
 from dualectic.decomposition.basis import RadialBasis, gauss_legendre
 from dualectic.decomposition.coefficients import (
-    Order5,
+    Chains,
     Quadrature,
     chain,
     compute,
+    join,
     load,
-    order5,
     project,
     provenance,
     reverse,
+    ring,
     save,
 )
 from dualectic.decomposition.coupling import coupling
@@ -209,11 +213,9 @@ def test_save_and_provenance(tmp_path, monkeypatch):
     """save round-trips through load and provenance."""
     info = provenance(REFERENCE)
     assert info["basis"] == {"q": 1.25, "n_s": 13, "p_h": 3, "l_max": 8}
-    assert info["quadrature"]["nodes"] == 12 and len(info["git_head"]) == 40
-    assert {"numpy", "scipy", "mpmath", "torch", "date", "git_status_sources"} <= set(info)
-    assert set(info["sources_sha256"]) == {
-        f"{m}.py" for m in ("coefficients", "angular", "basis", "coupling", "patterns")
-    }
+    assert info["quadrature"]["nodes"] == 12
+    assert {"numpy", "scipy", "mpmath", "torch", "date"} <= set(info)
+    assert not any("git" in key or "sha256" in key for key in info)
     assert max(info["self_check_reversal"].values()) < 1e-13
     monkeypatch.setattr(coefficients, "_DATA", tmp_path)
     basis = RadialBasis(q=1.5, n_s=2, p_h=1, l_max=1)
@@ -337,6 +339,14 @@ def _wigner(rot: torch.Tensor) -> torch.Tensor:
     )
 
 
+def _by_degrees(order: int, l_max: int) -> dict[tuple[int, ...], list]:
+    """The channels of each tuple of degrees, in the order of angular.channels."""
+    out: dict[tuple[int, ...], list] = {}
+    for ch in channels(order, l_max):
+        out.setdefault(ch.degrees, []).append(ch)
+    return out
+
+
 def _brute_order5(parts: tuple[str, ...]) -> tuple[list[torch.Tensor], torch.Tensor]:
     """Order-5 coefficients for TINY: c = int phi_nu3(v) Tr[Z_{nu1 nu2}(v) Z_nu4(v)^T] dv (Eq.
     eq:coefficients_one_variable, m = 3). Returns the channel components and the full tensor
@@ -419,9 +429,9 @@ def test_order5_higher_degrees(degrees: tuple[int, ...], pattern: tuple[bool, ..
     )
     last = chain(basis, l4, (parts[4], parts[3]), axis)
     phi3 = _phi(basis, axis)[..., l3 * l3 : (l3 + 1) ** 2]
-    tables = Order5(basis)
-    got = order5(tables, degrees, None if pattern is None else {pattern: 1.0})
-    for ch, c in zip(tables.channels[degrees], got, strict=True):
+    tables = Chains(basis)
+    got = ring(tables, degrees, None if pattern is None else {pattern: 1.0})
+    for ch, c in zip(_by_degrees(5, basis.l_max)[degrees], got, strict=True):
         expected = torch.einsum(
             "u,ubmcqik,udsik,uer,mqrs->bced",
             4 * math.pi * wu * u * u,
@@ -469,26 +479,26 @@ def test_order5_against_grid():
         [h**3 * f @ conv(phi[b][:, None, None] * z4, parts[2]).reshape(6, -1).T for b in range(6)],
         dim=1,
     ).reshape(2, 3, 2, 3, 2, 3, 2, 3)  # (beta_1, mu_1, ..., beta_4, mu_4)
-    tables = Order5(basis)
-    got = order5(tables, (1, 1, 1, 1), {tuple(p == "near" for p in parts): 1.0})
+    tables = Chains(basis)
+    got = ring(tables, (1, 1, 1, 1), {tuple(p == "near" for p in parts): 1.0})
     expected = 0
-    for ch, x in zip(tables.channels[1, 1, 1, 1], got, strict=True):
+    for ch, x in zip(_by_degrees(5, 1)[1, 1, 1, 1], got, strict=True):
         expected = expected + torch.einsum("abcd,mnrs->ambncrds", x, ch.dense())
     assert (c - expected).abs().max() < 1e-11 * c.abs().max()
 
 
 def test_order5_patterns_and_reversal():
     """Patterns sum to psi_5; reversal; float32 tables."""
-    tables = Order5(SMALL)
+    tables = Chains(SMALL)
     every = {xi: 1.0 for xi in itertools.product((True, False), repeat=5)}
-    degrees = sorted(tables.channels)
-    ring = [c for d in degrees for c in order5(tables, d)]
-    assert _rel([c for d in degrees for c in order5(tables, d, every)], ring) < 1e-13
-    assert _rel(reverse(5, ring, SMALL.l_max), ring) < 1e-13
-    assigned = [c for d in degrees for c in order5(tables, d, weights(5))]
+    degrees = sorted(_by_degrees(5, SMALL.l_max))
+    whole = [c for d in degrees for c in ring(tables, d)]
+    assert _rel([c for d in degrees for c in ring(tables, d, every)], whole) < 1e-13
+    assert _rel(reverse(5, whole, SMALL.l_max), whole) < 1e-13
+    assigned = [c for d in degrees for c in ring(tables, d, weights(5))]
     assert _rel(reverse(5, assigned, SMALL.l_max), assigned) < 1e-13
-    single = Order5(SMALL, dtype=torch.float32)
-    low = [c for d in degrees for c in order5(single, d, weights(5))]
+    single = Chains(SMALL, dtype=torch.float32)
+    low = [c for d in degrees for c in ring(single, d, weights(5))]
     assert low[0].dtype == torch.float32 and _rel(low, assigned) < 2e-5
 
 
@@ -535,15 +545,15 @@ def test_order5_cluster_energy():
     assigned = sum(float(lam) * single[xi] for xi, lam in weights(5).items())
     assert abs(assigned / exact - 1) < 1e-12
     basis = RadialBasis(l_max=4)
-    tables = Order5(basis)
+    tables = Chains(basis)
     base = cluster_base(pos, w, basis)
     kinds = {"assigned": weights(5), "ring": None} | {xi: {xi: 1.0} for xi in every}
     e = dict.fromkeys(itertools.product(kinds, (2, 3, 4)), 0.0)
-    for d, chans in tables.channels.items():
+    for d, chans in _by_degrees(5, 4).items():
         for kind, lam in kinds.items():
             if kind in single and max(d) > 3:
                 continue
-            site = (w * contract(base, chans, order5(tables, d, lam))).sum()
+            site = (w * contract(base, chans, ring(tables, d, lam))).sum()
             for l_max in range(max(*d, 2), 5):
                 e[kind, l_max] = e[kind, l_max] + site
     errors = [abs(e["assigned", l_max] / exact - 1) for l_max in (2, 3, 4)]
@@ -557,7 +567,87 @@ def test_order5_quadrature_converged():
     """A finer rule changes the order-5 coefficients by less than 1e-12."""
     basis = RadialBasis(l_max=4)
     degrees = [(0, 0, 0, 0), (1, 1, 1, 1), (2, 3, 1, 4), (4, 0, 4, 0), (4, 4, 4, 4)]
-    finer = Order5(basis, Quadrature(nodes=16, r_max=80.0, k_max=18.0))
-    tables = Order5(basis)
-    got = [c for d in degrees for c in order5(tables, d, weights(5))]
-    assert _rel(got, [c for d in degrees for c in order5(finer, d, weights(5))]) < 1e-12
+    finer = Chains(basis, Quadrature(nodes=16, r_max=80.0, k_max=18.0))
+    tables = Chains(basis)
+    got = [c for d in degrees for c in ring(tables, d, weights(5))]
+    assert _rel(got, [c for d in degrees for c in ring(finer, d, weights(5))]) < 1e-12
+
+
+# any order: chains from the pivot joined in the middle (Chains, join, ring)
+
+
+def _whole(
+    chains: Chains, degrees: tuple[int, ...], a: int, lam: dict | None
+) -> torch.Tensor | float:
+    """sum_sigma c^sigma C^sigma of one tuple of degrees with the chains joined after a
+    variables, over every pair of paths that meet: [beta_1.., mu_1..]."""
+    n, b, out = len(degrees), len(degrees) - a, 0.0
+    for p in paths(degrees[:a]):
+        for q in paths(degrees[::-1][:b]):
+            if (p[-1] if p else degrees[0]) != (q[-1] if q else degrees[-1]):
+                continue
+            c = join(chains, (degrees[:a], p), (degrees[::-1][:b], q), lam)
+            second = half(degrees[::-1][:b], q).transpose(*range(b - 1, -1, -1), b)
+            dense = np.tensordot(half(degrees[:a], p), second, ([-1], [-1]))
+            big_l = p[-1] if p else degrees[0]
+            out = out + c.reshape(*c.shape, *[1] * n) * math.sqrt(2 * big_l + 1) * dense
+    return out
+
+
+@pytest.mark.parametrize("order", [3, 4])
+def test_join_reproduces_orders_3_and_4(order: int):
+    """join at every position gives the coefficients of project, 1e-12."""
+    chains = Chains(SMALL)
+    for lam in (None, weights(order)):
+        for ch, c in zip(channels(order, 2), project(order, SMALL, lam), strict=True):
+            expected = c.reshape(*c.shape, *[1] * (order - 1)) * ch.dense()
+            for a in range(1, order - 1):
+                got = _whole(chains, ch.degrees, a, lam)
+                assert (got - expected).abs().max() < 1e-12 * c.abs().max()
+
+
+@pytest.mark.parametrize(
+    "degrees", [(0, 0, 0, 0), (1, 0, 0, 1), (1, 1, 1, 1), (0, 0, 0, 0, 0), (1, 1, 0, 1, 1)]
+)
+def test_join_position(degrees: tuple[int, ...]):
+    """Orders 5 and 6: the kernel of one tuple of degrees does not depend on where the chains
+    are joined, 1e-12; ring is the join in the middle."""
+    order, chains = len(degrees) + 1, Chains(TINY)
+    for lam in (None, weights(order)):
+        whole = [_whole(chains, degrees, a, lam) for a in range(1, order - 1)]
+        middle = whole[order // 2 - 1]
+        assert all((x - middle).abs().max() < 1e-12 * middle.abs().max() for x in whole)
+        expected = 0.0
+        for ch, c in zip(_by_degrees(order, 1)[degrees], ring(chains, degrees, lam), strict=True):
+            expected = expected + c.reshape(*c.shape, *[1] * (order - 1)) * ch.dense()
+        assert (expected - middle).abs().max() < 1e-12 * middle.abs().max()
+
+
+def test_order6_patterns_and_reversal():
+    """Order 6 at l_max 1: 26 channels in the order of channel_labels; reversal; patterns sum to
+    psi_6; float32."""
+    basis = RadialBasis(n_s=1, p_h=1, l_max=1)
+    whole = project(6, basis)
+    assert len(whole) == len(channel_labels(6, 1)) == 26
+    assert all(c.shape == (basis.n_rad,) * 5 for c in whole)
+    assert _rel(reverse(6, whole, 1), whole) < 1e-12
+    chains, single = Chains(basis), Chains(basis, dtype=torch.float32)
+    every = {xi: 1.0 for xi in itertools.product((True, False), repeat=6)}
+    d = (1, 1, 0, 0, 0)
+    assert _rel(ring(chains, d, every), ring(chains, d)) < 1e-12
+    assigned, low = ring(chains, d, weights(6)), ring(single, d, weights(6))
+    assert low[0].dtype == torch.float32 and _rel(low, assigned) < 2e-5
+
+
+@pytest.mark.slow
+def test_order6_cluster_energy():
+    """E_6 of a 12-atom cluster at l_max 1 with the assigned kernel: rotation invariance and the
+    regression of its truncation error against Tr[(W T)^6], -8.47 %."""
+    pos, w = _cluster(12, seed=2)
+    basis = RadialBasis(l_max=1)
+    chans, c = channels(6, 1), compute(6, basis)
+    o = torch.linalg.qr(torch.randn(3, 3, generator=torch.Generator().manual_seed(3), dtype=F64))[0]
+    e = (w * contract(cluster_base(pos, w, basis), chans, c)).sum()
+    turned = (w * contract(cluster_base(pos @ o.T, w, basis), chans, c)).sum()
+    assert abs(turned / e - 1) < 1e-11
+    assert abs(e / _exact(6, pos, w, 1.0) - 1 + 0.08474486) < 1e-6

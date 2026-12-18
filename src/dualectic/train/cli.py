@@ -68,6 +68,14 @@ def ace_option(text: str) -> tuple[int, int, int, int, int, float]:
     return (*map(int, ints), float(cutoff))
 
 
+def order_option(text: str) -> int:
+    """Last ring order: 0 (ACE only) or 2 and more."""
+    n = int(text)
+    if n == 1 or n < 0:
+        raise argparse.ArgumentTypeError("the last ring order is 0 (ACE only) or at least 2")
+    return n
+
+
 def rank_option(text: str) -> int | None:
     return None if text == "none" else int(text)
 
@@ -118,14 +126,14 @@ def add_run_options(p: argparse.ArgumentParser) -> None:
         metavar="FILE",
         help="model file whose ACE starts the fit (needs --solve-frames 0)",
     )
-    p.add_argument(
-        "--n-max", type=int, choices=(0, 2, 3, 4, 5), help="last ring order; 0: ACE only"
-    )
+    p.add_argument("--n-max", type=order_option, help="last ring order; 0: ACE only")
     p.add_argument("--l-max", type=int, metavar="L", help="angular cutoff of the rings")
     p.add_argument(
         "--rank", type=rank_option, metavar="R", help="CP rank of the ring coefficients, or none"
     )
-    p.add_argument("--rank5", type=int, default=12, metavar="R", help="CP rank of ring order 5")
+    p.add_argument(
+        "--rank-high", type=int, default=12, metavar="R", help="CP rank of ring orders 5 and up"
+    )
     p.add_argument(
         "--ace",
         type=ace_option,
@@ -362,7 +370,7 @@ def main(argv: list[str] | None = None) -> None:
             a.seed,
             a.omega0,
             a.order_weights,
-            a.rank5,
+            a.rank_high,
         )
 
     header = {

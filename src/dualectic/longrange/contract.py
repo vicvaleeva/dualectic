@@ -3,9 +3,9 @@
 invariants of the compressed form.
 
 The base is A[j, beta, l^2 + l + mu] of longrange.fields. A channel is an angular.Channel or,
-with four variables (the ACE's correlation order 4), a PairChannel. Differentiable to every
-order; atoms in chunks of about _CHUNK numbers, recomputed in the backward
-(torch.utils.checkpoint). The fused twin is kernels.contraction (K2).
+from four variables (ring orders from 5, the ACE's correlation order 4), a PairChannel.
+Differentiable to every order; atoms in chunks of about _CHUNK numbers, recomputed in the
+backward (torch.utils.checkpoint). The fused twin is kernels.contraction (K2).
 Dense C^sigma and index vectors are cached constants (memory.cached).
 """
 
@@ -13,11 +13,13 @@ import math
 from dataclasses import dataclass
 from functools import partial
 
+import numpy as np
 import torch
 from torch import Tensor
 from torch.utils.checkpoint import checkpoint
 
-from dualectic.decomposition.angular import Channel, channel_labels, invariant
+from dualectic.decomposition import angular
+from dualectic.decomposition.angular import Channel, channel_labels, invariant, split
 from dualectic.longrange import stack
 from dualectic.longrange.stack import dense, halves
 from dualectic.memory import cached
@@ -28,8 +30,10 @@ _ROUNDOFF = 1e-12  # entries of C^sigma below it are zeros (angular.channels)
 
 @dataclass(frozen=True, eq=False)
 class PairChannel:
-    """Channel of four variables, C^sigma_{mu1 mu2 mu3 mu4} = scale sum_M first_{mu1 mu2 M}
-    second_{mu3 mu4 M}, first = W^(l1 l2 L), second = W^(l3 l4 L), scale = +-sqrt(2L + 1).
+    """Channel as two halves, C^sigma = scale sum_M first[mu_1, .., mu_a, M] second[mu_(a+1), ..,
+    mu_(n-1), M]. Four variables: first = W^(l1 l2 L), second = W^(l3 l4 L), scale = +-sqrt(2L +
+    1). More: the tensors of angular.halves, scale = sqrt(2L + 1), and keys naming each half
+    (halves with one key share a tensor).
     """
 
     degrees: tuple[int, ...]
@@ -37,21 +41,39 @@ class PairChannel:
     first: Tensor
     second: Tensor
     scale: float
+    keys: tuple[tuple, tuple] | None = None
 
     def dense(self) -> Tensor:
-        """C^sigma, shape (2 l_1 + 1, ..., 2 l_4 + 1)."""
-        return self.scale * torch.einsum("abm,cdm->abcd", self.first, self.second)
+        """C^sigma, shape (2 l_1 + 1, ..., 2 l_(n-1) + 1)."""
+        return self.scale * torch.tensordot(self.first, self.second, ([-1], [-1]))
 
 
 def pair_channels(
-    l_max: int, dtype: torch.dtype = torch.float64, device: torch.device | str | None = None
+    l_max: int,
+    dtype: torch.dtype = torch.float64,
+    device: torch.device | str | None = None,
+    order: int = 5,
 ) -> list[PairChannel]:
-    """angular.channels(5, l_max) in pair form, same order
-    and sign; one triple (l, l', L) shares a tensor.
+    """angular.channels(order, l_max), order >= 5, as halves: same order and sign; equal
+    halves share a tensor.
 
-    The sign entry lies in the first row (mu1, mu2) where first is nonzero, since second has
-    orthogonal columns (Schur's lemma).
+    Order 5: the sign entry lies in the first row (mu1, mu2) where first is nonzero, since
+    second has orthogonal columns (Schur's lemma).
     """
+    if order > 5:
+        a = split(order)[0]
+        kept: dict[tuple, Tensor] = {}
+        out = []
+        for d, inter in channel_labels(order, l_max):
+            keys = ("first", d[:a], inter[: a - 1]), ("second", d[a:], inter[a - 2 :])
+            if not all(key in kept for key in keys):
+                tensors = angular.halves(d, inter)
+                for key, t in zip(keys, tensors, strict=True):
+                    t = np.where(np.abs(t) < _ROUNDOFF, 0.0, t)
+                    kept.setdefault(key, torch.from_numpy(t).to(dtype=dtype, device=device))
+            scale = math.sqrt(2 * inter[a - 2] + 1)
+            out.append(PairChannel(d, inter, kept[keys[0]], kept[keys[1]], scale, keys))
+        return out
     labels = channel_labels(5, l_max)
     triples = sorted({(d[i], d[i + 1], big_l) for d, (big_l,) in labels for i in (0, 2)})
     exact = {t: invariant(*t) for t in triples}

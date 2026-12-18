@@ -203,11 +203,49 @@ energies, forces, stresses = model.forward_batch(
 )
 ```
 
+## Include larger rings
+
+The dispersion energy is a sum over **rings**: closed loops through 2, 3, 4, ... atoms. Rings of
+up to four atoms are included by default. `n_max` sets the largest ring:
+
+```python
+model = Dualectic(RadialBasis(l_max=4), n_max=5)  # rings of up to five atoms
+```
+
+Each ring size from five atoms reads its own **table** of compressed coefficients. The table for
+five atoms comes with the package, for `l_max` up to 4. Every other table you compute once,
+here for rings of six atoms at `l_max` 2:
+
+```sh
+export DUALECTIC_DATA=~/dualectic-data    # the folder where your tables are kept
+python scripts/precompute/make_ring_factors.py fit work6 --order 6 --rank 12 --l-max 2 --steps 1000
+python scripts/precompute/make_ring_factors.py assemble work6 --order 6 --rank 12 --l-max 2 --steps 1000
+```
+
+- `fit` does the work and writes its results into the folder `work6`. It can be stopped and
+  started again, and `--shard i/n` splits it over n jobs. This is a long job: with `--l-max 1`
+  it took about one core-hour, and `--l-max 2` has 13 times as much to do.
+- `--steps 1000` limits the length of each fit, which saves most of the time for little loss of
+  accuracy. Give both commands the same value.
+- `assemble` writes the table (a few MB) into `$DUALECTIC_DATA`. Only this compressed table is
+  stored; the uncompressed coefficients are computed in pieces and dropped.
+- A table made for one `l_max` also serves every smaller `l_max`.
+
+With `DUALECTIC_DATA` set, the model finds the table:
+
+```python
+model = Dualectic(RadialBasis(l_max=2), n_max=6)  # rings of up to six atoms
+```
+
+To train with it, add `--n-max 6 --l-max 2` to the training command above.
+
+`n_max=6` needs the tables for five and six atoms, `n_max=7` those for five, six and seven, and
+so on. The tables grow quickly with the ring size and with `l_max`: see
+[Larger rings](docs/details.md#larger-rings) for the measured costs before you start a long
+run.
+
 ## Good to know
 
-- Rings of up to four atoms are included by default. Rings of five atoms can be switched on
-  (`n_max=5`, or `--n-max 5` in training); they cost more, and you may have to compute their
-  tables first: see [Ring order 5](docs/details.md#ring-order-5). Higher orders are left out.
 - Training takes structures that are periodic in all directions or in none.
 - Apple GPUs do not work.
 

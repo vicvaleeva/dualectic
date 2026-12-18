@@ -10,7 +10,8 @@ from torch.func import functional_call
 
 import dualectic.kernels.gather
 import dualectic.longrange.rings
-from dualectic.decomposition.angular import channels
+from dualectic.decomposition import compress
+from dualectic.decomposition.angular import channel_labels, channels
 from dualectic.decomposition.basis import RadialBasis
 from dualectic.decomposition.coefficients import load
 from dualectic.longrange.fields import cluster_base
@@ -214,12 +215,41 @@ def test_compressed_against_uncompressed():
 
 
 def test_n_max_values():
-    """n_max 2 to 5 give that many series weights; other values raise ValueError."""
+    """n_max from 2 gives n_max - 1 series weights; n_max 1 raises ValueError, an order without
+    a table FileNotFoundError."""
     for n in (2, 3, 4, 5):
         assert len(Dualectic(L4, n_max=n).series) == n - 1
-    for n in (1, 6):
-        with pytest.raises(ValueError, match="ring orders are 2 to 5"):
-            Dualectic(L4, n_max=n)
+    with pytest.raises(ValueError, match="ring orders start at 2"):
+        Dualectic(L4, n_max=1)
+    with pytest.raises(FileNotFoundError, match="make_ring_factors.py"):
+        Dualectic(L4, n_max=6)
+
+
+def test_order_6(tmp_path, monkeypatch):
+    """n_max = 6 with tables of the user's directory (here random factors of rank 2, l_max 1, for
+    orders 5 and 6) adds -(omega0 kappa_6 s_6 / (2 pi)) E_6; forces by differences."""
+    monkeypatch.setenv("DUALECTIC_DATA", str(tmp_path))
+    basis, g = RadialBasis(l_max=1), torch.Generator().manual_seed(6)
+    for n in (5, 6):
+        factors = [
+            [0.3 * torch.randn(basis.n_rad, 2, generator=g, dtype=torch.float64) for _ in d]
+            for d, _ in channel_labels(n, 1)
+        ]
+        compress.save(basis, 2, {n: factors}, "{}")
+    five = Dualectic(basis, n_max=5, rank_high=2)
+    six = Dualectic(basis, n_max=6, rank_high=2)
+    assert len(six.series) == 5 and six.rank_high == 2
+    x, alpha, cell = _systems()[1]
+    _, chans, data = six._rings[-1]
+    base = cluster_base(x, alpha, basis, ETA)
+    e6 = ring_energy(base, alpha, chans, data, ETA)
+    extra = six.energy(x, cell, alpha=alpha) - five.energy(x, cell, alpha=alpha)
+    assert torch.allclose(extra, -OMEGA0 / (2 * math.pi) * kappa(6) / 6 * e6, rtol=1e-10)
+    _, forces, _ = six(x, cell, alpha=alpha)
+    h, d = 1e-4, torch.zeros_like(x)
+    d[3, 1] = 1.0
+    fd = six.energy(x + h * d, cell, alpha=alpha) - six.energy(x - h * d, cell, alpha=alpha)
+    assert abs(forces[3, 1] + fd / (2 * h)) < 1e-7 * forces.abs().max()
 
 
 def test_order_5():
@@ -241,8 +271,8 @@ def test_order_5():
         assert abs(forces[3, 1] + fd / (2 * h)) < 1e-7 * forces.abs().max()
     with pytest.raises(ValueError, match="up to l_max = 4, not 8"):
         Dualectic(L8, n_max=5)
-    with pytest.raises(FileNotFoundError, match="make_factors5.py"):
-        Dualectic(L4, n_max=5, rank5=7)
+    with pytest.raises(FileNotFoundError, match="make_ring_factors.py"):
+        Dualectic(L4, n_max=5, rank_high=7)
 
 
 # ---------------------------------------------------------------------------------------------

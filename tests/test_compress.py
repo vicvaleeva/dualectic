@@ -2,7 +2,6 @@
 forms, exact low-rank tensors and an autograd gradient, and the shipped factors against the
 uncompressed ring sums."""
 
-import hashlib
 import json
 import math
 import shutil
@@ -16,9 +15,9 @@ import torch
 
 from dualectic.decomposition import coefficients
 from dualectic.decomposition import compress as compress_module
-from dualectic.decomposition.angular import channel_labels, channels
+from dualectic.decomposition.angular import channel_labels, channels, intermediates
 from dualectic.decomposition.basis import RadialBasis, gauss_legendre
-from dualectic.decomposition.coefficients import Order5, order5
+from dualectic.decomposition.coefficients import Chains, ring
 from dualectic.decomposition.compress import (
     compress,
     fit,
@@ -34,7 +33,7 @@ from dualectic.decomposition.patterns import weights
 from dualectic.longrange.contract import contract, contract_cp
 from dualectic.longrange.fields import cluster_base, reciprocal_base
 from dualectic.systems import padded
-from scripts.precompute import make_factors5
+from scripts.precompute import make_ring_factors
 from tests.systems import reference_systems
 
 F64 = torch.float64
@@ -251,7 +250,8 @@ def test_fits_independent_of_the_thread_count():
         results = []
         for n in (1, 4):
             torch.set_num_threads(n)
-            results.append(fit(c, metrics, 16, seed=compress_module._seed(0, 4, ch)))
+            seed = compress_module._seed(0, 4, ch.degrees, ch.intermediate)
+            results.append(fit(c, metrics, 16, seed=seed))
     finally:
         torch.set_num_threads(threads)
     a, b = results
@@ -318,7 +318,7 @@ def test_save_and_load(tmp_path, monkeypatch):
     assert load(5, basis, 7, torch.float32)[0][0].dtype == torch.float32
     with pytest.raises(FileNotFoundError, match="precompute/make_factors.py"):
         load(3, basis)
-    with pytest.raises(FileNotFoundError, match="precompute/make_factors5.py"):
+    with pytest.raises(FileNotFoundError, match="precompute/make_ring_factors.py"):
         load(5, basis)
 
 
@@ -337,15 +337,15 @@ def test_user_directory(tmp_path, monkeypatch):
 
 def test_shipped_factors():
     """Shipped set of rank 16: order 4 at rank 16 (32 in (0, 0, 0)), order 3 at rank 16;
-    provenance hash of the coefficient table; stored weighted errors recomputed to 1e-12; order-4
+    stored weighted errors recomputed to 1e-12; order-4
     channels stationary (cosine <= 1e-6) except (0, 0, 0) (error below 1e-6); smaller l_max gets
     the same factors."""
     rank = 16
     info = provenance(REFERENCE, rank)
     assert info["basis"] == {"q": 1.25, "n_s": 13, "p_h": 3, "l_max": 8}
-    table = compress_module._DATA / info["coefficients_file"]
-    assert hashlib.sha256(table.read_bytes()).hexdigest() == info["coefficients_sha256"]
-    assert info["seed"] == 0 and info["rank"] == rank and len(info["git_head"]) == 40
+    assert (compress_module._DATA / info["coefficients_file"]).exists()
+    assert info["seed"] == 0 and info["rank"] == rank
+    assert not any("git" in key or "sha256" in key for key in info)
     assert all(info["converged"]["3"].values())
     roots = [_root(metric(l, REFERENCE)) for l in range(9)]
     for order in (3, 4):
@@ -414,7 +414,7 @@ def test_regression_energy_change_from_compressing(ring_sums):
     assert max(abs(v) for v in change.values()) < 0.05, change
 
 
-# order 5: the pipeline of scripts/precompute/make_factors5.py and the shipped factors
+# orders from 5: the pipeline of scripts/precompute/make_ring_factors.py and the shipped factors
 
 TINY5 = RadialBasis(n_s=2, p_h=1, l_max=1)  # n_rad = 3, 10 channels in 8 tuples, 6 orbits
 
@@ -456,17 +456,17 @@ def _same(a: dict, b: dict, near: bool = False) -> bool:
 
 @pytest.fixture(scope="module")
 def tiny_run(tmp_path_factory):
-    """make_factors5.run on TINY5, rank 2, seed 4, one shard."""
+    """make_ring_factors.run at order 5 on TINY5, rank 2, seed 4, one shard."""
     out = tmp_path_factory.mktemp("tiny")
-    make_factors5.run(out, TINY5, 2, 4, (0, 1), "cpu")
+    make_ring_factors.run(out, 5, TINY5, 2, 4, (0, 1), "cpu")
     return out
 
 
-def test_order5_pipeline_against_fit(tiny_run):
-    """Each fitted channel is compress.fit of coefficients.order5 with the seed of
+def test_pipeline_against_fit(tiny_run):
+    """Each fitted channel is compress.fit of coefficients.ring with the seed of
     compress._seed on one thread, bit for bit; reversed channels carry their partner's factors
     with the reverse sign and their recomputed error."""
-    tables = Order5(TINY5)
+    tables = Chains(TINY5)
     metrics = [metric(l, TINY5) for l in range(2)]
     roots = [_root(g) for g in metrics]
     results = {}
@@ -474,9 +474,10 @@ def test_order5_pipeline_against_fit(tiny_run):
         results |= torch.load(path)["channels"]
     assert sorted(results) == sorted(compress_module._label(*lab) for lab in channel_labels(5, 1))
     reversed_ = 0
-    for d, chans in tables.channels.items():
-        for ch, c in zip(chans, order5(tables, d, weights(5)), strict=True):
-            stored = results[label(ch)]
+    for d in sorted({d for d, _ in channel_labels(5, 1)}):
+        for inter, c in zip(intermediates(d), ring(tables, d, weights(5)), strict=True):
+            name = compress_module._label(d, inter)
+            stored = results[name]
             g = [roots[l] for l in d]
             if stored["reversed"]:
                 reversed_ += 1
@@ -485,10 +486,11 @@ def test_order5_pipeline_against_fit(tiny_run):
                 error = float((_weighted(_cp(stored["factors"]), g) - x).norm() / x.norm())
                 assert error == pytest.approx(stored["error"], abs=1e-12)
                 continue
-            rank, threads = 4 if label(ch) == "0_0_0_0_L0" else 2, torch.get_num_threads()
-            torch.set_num_threads(1)  # as make_factors5: the same BLAS sums
+            rank, threads = 4 if name == "0_0_0_0_L0" else 2, torch.get_num_threads()
+            torch.set_num_threads(1)  # as make_ring_factors: the same BLAS sums
             try:
-                f = fit(c, [metrics[l] for l in d], rank, compress_module._seed(4, 5, ch))
+                seed = compress_module._seed(4, 5, d, inter)
+                f = fit(c, [metrics[l] for l in d], rank, seed)
             finally:
                 torch.set_num_threads(threads)
             assert (f.error, f.steps, f.converged) == tuple(
@@ -498,32 +500,33 @@ def test_order5_pipeline_against_fit(tiny_run):
     assert reversed_ == 2
 
 
-def test_order5_shards(tiny_run, tmp_path, monkeypatch):
+def test_shards(tiny_run, tmp_path, monkeypatch):
     """Shards partition the orbits; orbits and reversals cover the degree tuples; three shards
     give the files of one."""
     for l_max, n in ((4, 5), (8, 64)):
-        orbits = make_factors5.orbits(l_max)
-        parts = [make_factors5.shard(l_max, i, n) for i in range(n)]
+        orbits = make_ring_factors.orbits(5, l_max)
+        parts = [make_ring_factors.shard(5, l_max, i, n) for i in range(n)]
         assert [d for p in parts for d in p] == orbits and all(parts)
         tuples = {d for d, _ in channel_labels(5, l_max)}
         assert {*orbits, *(d[::-1] for d in orbits)} == tuples and len(set(orbits)) == len(orbits)
     for i in range(3):
-        make_factors5.run(tmp_path, TINY5, 2, 4, (i, 3), "cpu")
+        make_ring_factors.run(tmp_path, 5, TINY5, 2, 4, (i, 3), "cpu")
     assert _same(_results(tmp_path), _results(tiny_run))
     files = []
     for out in (tiny_run, tmp_path):
         monkeypatch.setattr(compress_module, "_DATA", out)
-        files.append(np.load(make_factors5.assemble(out, TINY5, 2, 4)))
+        files.append(np.load(make_ring_factors.assemble(out, 5, TINY5, 2, 4)))
     a, b = files
     assert a.files == b.files and len(a.files) == 1 + 4 * 10
     assert all(np.array_equal(a[k], b[k]) for k in a.files if k != "provenance")
     info = json.loads(str(a["provenance"]))
     assert info["rank"] == 2 and info["seed"] == 4 and info["summary"]["reversed"] == 2
-    assert len(info["converged"]) == 10 and len(info["sources_sha256"]) == 1
+    assert len(info["converged"]) == 10
+    assert not any("git" in key or "sha256" in key for key in info)
     assert len(load(5, TINY5, 2)) == 10  # the assembled file is the one that load reads
 
 
-def test_order5_resumed(tiny_run, tmp_path):
+def test_resumed(tiny_run, tmp_path):
     """A resumed interrupted run gives the files of an uninterrupted run; results of another rank
     stop it."""
     for path in tiny_run.glob("d_*.pt"):
@@ -531,13 +534,51 @@ def test_order5_resumed(tiny_run, tmp_path):
     for name in ("d_0_1_1_0.pt", "d_1_1_0_0.pt", "d_0_1_0_1.pt", "d_1_0_1_0.pt"):
         (tmp_path / name).unlink()
     (tmp_path / "d_1_0_1_0.part").write_bytes(b"cut off")
-    make_factors5.run(tmp_path, TINY5, 2, 4, (0, 1), "cpu")
+    make_ring_factors.run(tmp_path, 5, TINY5, 2, 4, (0, 1), "cpu")
     assert _same(_results(tmp_path), _results(tiny_run))
     with pytest.raises(SystemExit, match="other parameters"):
-        make_factors5.run(tmp_path, TINY5, 3, 4, (0, 1), "cpu")
+        make_ring_factors.run(tmp_path, 5, TINY5, 3, 4, (0, 1), "cpu")
+    with pytest.raises(SystemExit, match="other parameters"):
+        make_ring_factors.run(tmp_path, 5, TINY5, 2, 4, (0, 1), "cpu", steps=50)
 
 
-def test_order5_concurrent_writers(tmp_path, monkeypatch):
+def test_step_limit():
+    """limit caps the Gauss-Newton steps of every start; a capped fit is not converged."""
+    x = torch.randn(4, 4, 4, generator=torch.Generator().manual_seed(0), dtype=F64)
+    capped, free = fit_cp(x, 3, 0, limit=2), fit_cp(x, 3, 0)
+    assert capped.steps == 2 and not capped.converged
+    assert free.converged and free.steps > 2 and abs(free.error - capped.error) < 0.05
+
+
+@pytest.mark.parametrize("l_max", [0, pytest.param(1, marks=pytest.mark.slow)])
+def test_order6_pipeline(l_max, tmp_path, monkeypatch):
+    """Order 6 on a small basis, rank 2: the table goes to $DUALECTIC_DATA and load reads it; the
+    stored errors are those against coefficients.ring; at l_max 1 some channels carry reversed
+    factors."""
+    monkeypatch.setenv("DUALECTIC_DATA", str(tmp_path / "tables"))
+    basis = RadialBasis(n_s=2, p_h=1, l_max=l_max)
+    make_ring_factors.run(tmp_path, 6, basis, 2, 0, (0, 1), "cpu")
+    path = make_ring_factors.assemble(tmp_path, 6, basis, 2, 0)
+    assert path.parent == tmp_path / "tables" and path.name.startswith("factors6_")
+    info, labels = provenance(basis, 2, 6), channel_labels(6, l_max)
+    factors = load(6, basis, 2)
+    assert info["order"] == 6 and len(factors) == len(labels) == (26 if l_max else 1)
+    assert (info["summary"]["reversed"] > 0) == (l_max > 0)
+    assert 0 < info["summary"]["fit_seconds"] < 600 and info["fit"]["steps"] == 20_000
+    chains, roots = Chains(basis), [_root(metric(l, basis)) for l in range(l_max + 1)]
+    for d in sorted({d for d, _ in labels}):
+        for inter, c in zip(intermediates(d), ring(chains, d, weights(6)), strict=True):
+            us, name = factors[labels.index((d, inter))], compress_module._label(d, inter)
+            assert [u.shape for u in us] == [(3, 2 if any(d) else 4)] * 5
+            g = [roots[l] for l in d]
+            x = _weighted(c, g)
+            error = float((_weighted(_cp(us), g) - x).norm() / x.norm())
+            assert error == pytest.approx(info["weighted_errors"][name], abs=1e-12)
+    with pytest.raises(FileNotFoundError, match="precompute/make_ring_factors.py"):
+        load(7, basis, 2)
+
+
+def test_concurrent_writers(tmp_path, monkeypatch):
     """Two writers of the same result both finish and the file is complete."""
     save, barrier, errors = torch.save, threading.Barrier(2), []
 
@@ -547,7 +588,7 @@ def test_order5_concurrent_writers(tmp_path, monkeypatch):
 
     def writer():
         try:
-            make_factors5._write(tmp_path / "d_1_1_1_1.pt", {"x": torch.arange(5)})
+            make_ring_factors._write(tmp_path / "d_1_1_1_1.pt", {"x": torch.arange(5)})
         except Exception as error:  # collected for the assertion below
             errors.append(error)
 
@@ -562,15 +603,15 @@ def test_order5_concurrent_writers(tmp_path, monkeypatch):
 
 
 @pytest.mark.slow
-def test_order5_pipeline_independent_of_threads(tmp_path):
+def test_pipeline_independent_of_threads(tmp_path):
     """One and three threads agree as in _same(near) for orbit (0, 0, 1, 1), rank 3, l_max 1."""
     basis, threads = RadialBasis(l_max=1), torch.get_num_threads()
-    assert make_factors5.shard(1, 1, 4) == [(0, 0, 1, 1)]
+    assert make_ring_factors.shard(5, 1, 1, 4) == [(0, 0, 1, 1)]
     try:
         for n in (1, 3):
             torch.set_num_threads(n)
             (tmp_path / str(n)).mkdir()
-            make_factors5.run(tmp_path / str(n), basis, 3, 0, (1, 4), "cpu")
+            make_ring_factors.run(tmp_path / str(n), 5, basis, 3, 0, (1, 4), "cpu")
             assert torch.get_num_threads() == n
     finally:
         torch.set_num_threads(threads)
@@ -608,16 +649,16 @@ def _check_shipped5(tuples: list[tuple[int, ...]], flipped: list[tuple[int, ...]
             assert all(torch.equal(u, v) for u, v in zip(us, same, strict=True))
     with pytest.raises(ValueError, match="up to l_max = 4, not 5"):
         load(5, RadialBasis(l_max=5), 12)
-    tables = Order5(basis)
+    tables = Chains(basis)
     roots = [_root(metric(l, REFERENCE)) for l in range(5)]
     for d in sorted({*tuples, *(t[::-1] for t in tuples)}):
-        for ch, c in zip(tables.channels[d], order5(tables, d, weights(5)), strict=True):
-            us = factors[labels.index((ch.degrees, ch.intermediate))]
+        for inter, c in zip(intermediates(d), ring(tables, d, weights(5)), strict=True):
+            us, name = factors[labels.index((d, inter))], compress_module._label(d, inter)
             g = [roots[l] for l in d]
             x = _weighted(c, g)
             error = float((_weighted(_cp(us), g) - x).norm() / x.norm())
-            assert error == pytest.approx(info["weighted_errors"][label(ch)], abs=1e-12)
-            assert info["reversed"][label(ch)] == (d in flipped)
+            assert error == pytest.approx(info["weighted_errors"][name], abs=1e-12)
+            assert info["reversed"][name] == (d in flipped)
             assert _cosine(x, [root @ u for root, u in zip(g, us, strict=True)]) <= 1e-8
 
 

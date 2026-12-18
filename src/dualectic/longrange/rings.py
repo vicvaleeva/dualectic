@@ -5,7 +5,7 @@ Eq. eq:ring_kernel, E_n[psi_n] = Tr_Omega[(W T)^n] (Lemma lem:cycles_from_stars)
 crystal, the plain sum for a finite system.
 
 Order 2 is the exact pair term, psi_2(u) = ||T_eta(u)||_F^2 = 6 D(eta u)^2 / u^6, psi_2(0) = 0.
-Orders 3 and 4 are decomposed: site sums of Eq. eq:energy_coefficients or eq:compressed_energy
+Orders 3 and above are decomposed: site sums of Eq. eq:energy_coefficients or eq:compressed_energy
 from an atomic base, coefficients in units eta = 1, c^(eta) = eta^(3(n+1)/2) c^(1).
 
 With alpha_j(i omega) = alpha_j omega0^2 / (omega0^2 + omega^2) and Taylor weights 1/n
@@ -136,7 +136,7 @@ def ring_energy(
     base [N, n_rad, (l_max + 1)^2] at eta; channels of angular.channels or contract.pair_channels;
     coefficients either tensors c^sigma (contract) or CP factors U^{sigma,m} (contract_cp). fused
     True or "warp" computes CP site sums by K2 (kernels.contraction or contraction_warp),
-    differentiable once in the base; c^sigma ignore fused.
+    differentiable once in the base; c^sigma and orders above 5 ignore fused.
     """
     order = len(channels[0].degrees) + 1
     site = ring_sites(base, channels, coefficients, fused)
@@ -153,6 +153,8 @@ def ring_sites(
     fused = backend(fused)
     if isinstance(coefficients[0], Tensor):
         return contract(base, channels, coefficients)
+    if isinstance(channels[0], PairChannel) and len(channels[0].degrees) > 4:
+        fused = False  # the kernels take halves of at most two variables
     if fused == "warp":
         return warp("contraction_warp", base.device).site_sums(base, channels, coefficients)
     if fused:

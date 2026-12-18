@@ -11,6 +11,7 @@ Invariant tensors come from Wigner 3j symbols by Racah's formula (G. Racah, Phys
 (1942); A. R. Edmonds, Angular Momentum in Quantum Mechanics, Section 3.7), in exact arithmetic.
 """
 
+import functools
 import itertools
 import math
 from collections.abc import Callable
@@ -111,6 +112,12 @@ def _signed(c: np.ndarray) -> np.ndarray:
     return c / (np.sign(c[np.nonzero(c)][0]) * np.sqrt(np.sum(c * c)))
 
 
+@functools.cache
+def _w(l1: int, l2: int, l3: int) -> np.ndarray:
+    """W^(l1 l2 l3) of invariant, kept; not to be changed in place."""
+    return _signed(_invariant(l1, l2, l3))
+
+
 def invariant(
     l1: int,
     l2: int,
@@ -128,11 +135,49 @@ def invariant(
     return torch.from_numpy(_signed(_invariant(l1, l2, l3))).to(dtype=dtype, device=device)
 
 
+def split(order: int) -> tuple[int, int]:
+    """Numbers (a, b) of variables in the left and right halves of a ring of order n >= 5."""
+    return order // 2, (order - 1) // 2
+
+
+def paths(degrees: tuple[int, ...]) -> list[tuple[int, ...]]:
+    """Totals (A_1, .., A_(m-1)) of coupling the degrees one after the other:
+    triangles (A_(k-1), l_(k+1), A_k), A_0 = l_1."""
+    out = [(degrees[0],)]
+    for l in degrees[1:]:
+        out = [p + (a,) for p in out for a in range(abs(p[-1] - l), p[-1] + l + 1)]
+    return [p[1:] for p in out]
+
+
+def half(degrees: tuple[int, ...], totals: tuple[int, ...]) -> np.ndarray:
+    """Tensor f [2 l_1 + 1, .., 2 l_m + 1, 2A + 1] coupling the degrees to A = totals[-1] (l_1 if
+    m = 1) along paths: f_1 = delta / sqrt(2 l_1 + 1), f_(k+1) = sqrt(2 A_k + 1) sum_M f_k[.., M]
+    W^(A_k l_(k+1) A_(k+1))[M, ., .]. sum_mu f[mu, M] f[mu, M'] = delta_MM' / (2A + 1).
+    """
+    f, last = np.eye(2 * degrees[0] + 1) / np.sqrt(2 * degrees[0] + 1), degrees[0]
+    for l, a in zip(degrees[1:], totals, strict=True):
+        f = np.sqrt(2 * last + 1) * np.tensordot(f, _w(last, l, a), 1)
+        last = a
+    return f
+
+
+def intermediates(degrees: tuple[int, ...]) -> list[tuple[int, ...]]:
+    """Intermediates of the channels of order n >= 5 with these degrees, lexicographic: the
+    paths of the first a degrees and of the last b, taken from the end, that end at the same L,
+    as (A_1, .., A_(a-2), L, B_(b-2), .., B_1), (a, b) = split(n).
+    """
+    a, b = split(len(degrees) + 1)
+    right = paths(degrees[::-1][:b])
+    pairs = sorted((p, q) for p in paths(degrees[:a]) for q in right if p[-1] == q[-1])
+    return [p + q[-2::-1] for p, q in pairs]
+
+
 def channel_labels(order: int, l_max: int) -> list[tuple[tuple[int, ...], tuple[int, ...]]]:
     """Labels (degrees, intermediate) of the channels of ring order n, lexicographic.
 
     Degrees <= l_max. n = 3: ((l, l), ()). n = 4: ((l1, l2, l3), ()), even sum, triangle. n = 5:
-    ((l1, l2, l3, l4), (L,)), even sum, triangles (l1, l2, L) and (l3, l4, L).
+    ((l1, l2, l3, l4), (L,)), even sum, triangles (l1, l2, L) and (l3, l4, L). n >= 6: even sum,
+    intermediate from intermediates.
     """
     degrees = range(l_max + 1)
     if order == 3:
@@ -152,7 +197,25 @@ def channel_labels(order: int, l_max: int) -> list[tuple[tuple[int, ...], tuple[
                 max(abs(d[0] - d[1]), abs(d[2] - d[3])), min(d[0] + d[1], d[2] + d[3]) + 1
             )
         ]
-    raise NotImplementedError("n = 3, 4, 5 only")
+    if order < 6:
+        raise ValueError(f"order {order}: the ring orders start at 3")
+    return [
+        (d, inter)
+        for d in itertools.product(degrees, repeat=order - 1)
+        if sum(d) % 2 == 0
+        for inter in intermediates(d)
+    ]
+
+
+def halves(degrees: tuple[int, ...], intermediate: tuple[int, ...]) -> tuple[np.ndarray, ...]:
+    """(first, second) of a channel of order n >= 6: C^sigma = sqrt(2L + 1) sum_M first[mu_1, ..,
+    mu_a, M] second[mu_(a+1), .., mu_(n-1), M], unit Frobenius norm. first = half of the first a
+    degrees; second = half of the last b degrees taken from the end, its axes put back in order.
+    """
+    a, b = split(len(degrees) + 1)
+    first = half(degrees[:a], intermediate[: a - 1])
+    second = half(degrees[::-1][:b], intermediate[::-1][: b - 1])
+    return first, second.transpose(*range(b - 1, -1, -1), b)
 
 
 @dataclass(frozen=True, eq=False)
@@ -160,7 +223,7 @@ class Channel:
     """Invariant channel sigma of Eq. eq:channels: the nonzero entries of C^sigma.
 
     index [N_sigma, n - 1] holds mu_m + l_m (lexicographic), value [N_sigma] the entries;
-    intermediate is (L,) at n = 5, () otherwise.
+    intermediate as in channel_labels.
     """
 
     degrees: tuple[int, ...]
@@ -175,35 +238,39 @@ class Channel:
         return c
 
 
+def tensor(degrees: tuple[int, ...], intermediate: tuple[int, ...] = ()) -> np.ndarray:
+    """C^sigma of one channel of channel_labels, shape (2 l_1 + 1, .., 2 l_(n-1) + 1)."""
+    if len(degrees) == 2:
+        return _signed(np.eye(2 * degrees[0] + 1))
+    if len(degrees) == 3:
+        return _signed(_invariant(*degrees))
+    if len(degrees) == 4:
+        l1, l2, l3, l4 = degrees
+        pair = _w(l1, l2, *intermediate), _w(l3, l4, *intermediate)
+        return _signed(np.einsum("abm,cdm->abcd", *pair))
+    first, second = halves(degrees, intermediate)
+    c = np.sqrt(first.shape[-1]) * np.tensordot(first, second, ([-1], [-1]))
+    return np.where(np.abs(c) < _ROUNDOFF, 0.0, c)
+
+
 def channels(
     order: int,
     l_max: int,
     dtype: torch.dtype = torch.float64,
     device: torch.device | str | None = None,
 ) -> list[Channel]:
-    """Invariant channels of order n in {3, 4, 5}, in the order of channel_labels.
+    """Invariant channels of order n >= 3, in the order of channel_labels.
 
     n = 3: delta / sqrt(2l + 1). n = 4: W^(l1 l2 l3). n = 5:
     C_(mu1 mu2 mu3 mu4) = sqrt(2L + 1) sum_M W^(l1 l2 L)_(mu1 mu2 M) W^(l3 l4 L)_(mu3 mu4 M).
-    Entries below 1e-12 are zeros; unit Frobenius norm, first nonzero entry positive. Built in numpy
-    without BLAS, so the bits do not depend on the thread count.
+    Entries below 1e-12 are zeros; unit Frobenius norm; up to n = 5 the first nonzero entry is
+    positive, from n = 6 the tensor is that of halves (use contract.pair_channels in models: the
+    full tensors grow as (2 l_max + 1)^(n - 1)). Built in numpy without BLAS up to n = 5, so the
+    bits do not depend on the thread count.
     """
-    labels = channel_labels(order, l_max)
-    if order == 5:
-        triples = {(d[i], d[i + 1], *big_l) for d, big_l in labels for i in (0, 2)}
-        pairs = {t: _signed(_invariant(*t)) for t in sorted(triples)}
     out = []
-    for degrees, intermediate in labels:
-        if order == 3:
-            c = np.eye(2 * degrees[0] + 1)
-        elif order == 4:
-            c = _invariant(*degrees)
-        else:
-            l1, l2, l3, l4 = degrees
-            c = np.einsum(
-                "abm,cdm->abcd", pairs[l1, l2, *intermediate], pairs[l3, l4, *intermediate]
-            )
-        c = _signed(c)
+    for degrees, intermediate in channel_labels(order, l_max):
+        c = tensor(degrees, intermediate)
         index = np.argwhere(c)
         value = torch.from_numpy(c[tuple(index.T)]).to(dtype=dtype, device=device)
         out.append(Channel(degrees, torch.from_numpy(index).to(device), value, intermediate))

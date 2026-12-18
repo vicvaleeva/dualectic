@@ -15,6 +15,7 @@ from dualectic.decomposition.angular import (
 from dualectic.decomposition.basis import RadialBasis
 from dualectic.decomposition.coefficients import load
 from dualectic.longrange import contract as contract_module
+from dualectic.longrange import stack
 from dualectic.longrange.contract import contract, contract_cp, invariants, pair_channels
 from dualectic.longrange.fields import cluster_base
 
@@ -114,6 +115,24 @@ def test_order_five_through_pair_tensors():
     a = contract_cp(base, pairs, factors)
     for b in (contract_cp(base, chans, factors), contract(base, chans, _expand(factors))):
         assert torch.allclose(a, b, rtol=1e-12, atol=1e-12 * b.abs().max())
+
+
+@pytest.mark.parametrize(("order", "l_max"), [(6, 2), (7, 1)])
+@pytest.mark.parametrize("stacked", [False, True])
+def test_higher_orders_through_pair_tensors(order, l_max, stacked, monkeypatch):
+    """Orders 6 and 7: the pair channels are the channels, halves are shared, and the compressed
+    contraction equals the uncompressed one on both routes."""
+    monkeypatch.setattr(stack, "STACKED", stacked)
+    basis = RadialBasis(n_s=2, p_h=1, l_max=l_max)
+    base = _base(3, basis, 40 + order)
+    pairs, chans = pair_channels(l_max, order=order), channels(order, l_max)
+    assert [(p.degrees, p.intermediate) for p in pairs] == channel_labels(order, l_max)
+    for p, c in zip(pairs, chans, strict=True):
+        assert (p.dense() - c.dense()).abs().max() < 1e-14
+    assert len({id(p.first) for p in pairs}) < len(pairs)
+    factors = _factors(len(chans), order - 1, order)
+    a, b = contract_cp(base, pairs, factors), contract(base, chans, _expand(factors))
+    assert torch.allclose(a, b, rtol=1e-12, atol=1e-12 * b.abs().max())
 
 
 def test_four_variables_against_dense_sum():
