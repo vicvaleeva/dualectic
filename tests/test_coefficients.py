@@ -16,10 +16,12 @@ from dualectic.decomposition.angular import (
 )
 from dualectic.decomposition.basis import RadialBasis, gauss_legendre
 from dualectic.decomposition.coefficients import (
+    Order5,
     Quadrature,
     chain,
     compute,
     load,
+    order5,
     project,
     provenance,
     reverse,
@@ -27,6 +29,8 @@ from dualectic.decomposition.coefficients import (
 )
 from dualectic.decomposition.coupling import coupling
 from dualectic.decomposition.patterns import weights
+from dualectic.longrange.contract import contract
+from dualectic.longrange.fields import cluster_base
 from dualectic.reference import dipole_matrix
 
 F64 = torch.float64
@@ -302,3 +306,258 @@ def test_quadrature_converged():
         shipped = load(order, REFERENCE)
         assert _rel(project(order, REFERENCE, weights(order), finer), shipped) < 1e-12
         assert _rel(compute(order, REFERENCE), shipped) < 1e-12
+
+
+TINY = RadialBasis(n_s=2, p_h=1, l_max=1)  # free-space integrals to r = 7
+ODD = (True, False, True, False, False)  # the pattern <><>>
+
+
+def _phi(basis: RadialBasis, points: torch.Tensor) -> torch.Tensor:
+    """phi_{beta l mu}(points) for all l <= l_max, [..., n_rad, (l_max + 1)^2]."""
+    r, y = points.norm(dim=-1), spherical_harmonics(basis.l_max, points)
+    return torch.cat(
+        [
+            basis.radial(l, r)[..., None] * y[..., None, l * l : (l + 1) ** 2]
+            for l in range(basis.l_max + 1)
+        ],
+        dim=-1,
+    )
+
+
+def _chains(basis: RadialBasis, parts: tuple[str, str], points: torch.Tensor) -> torch.Tensor:
+    """Z_{beta l mu}(points) for all l <= l_max, [n, n_rad, (l_max + 1)^2, 3, 3]."""
+    return torch.cat([chain(basis, l, parts, points) for l in range(basis.l_max + 1)], dim=2)
+
+
+def _wigner(rot: torch.Tensor) -> torch.Tensor:
+    """D with Y_l(R x) = D Y_l(x) for l <= 1, block diagonal, [4, 4]."""
+    x, w = sphere_rule(4)
+    return torch.einsum(
+        "n,na,nb->ab", w, spherical_harmonics(1, x @ rot.T), spherical_harmonics(1, x)
+    )
+
+
+def _brute_order5(parts: tuple[str, ...]) -> tuple[list[torch.Tensor], torch.Tensor]:
+    """Order-5 coefficients for TINY: c = int phi_nu3(v) Tr[Z_{nu1 nu2}(v) Z_nu4(v)^T] dv (Eq.
+    eq:coefficients_one_variable, m = 3). Returns the channel components and the full tensor
+    [n_rad, 4] * 4."""
+    r, wr = gauss_legendre(np.arange(0, 7.01, 0.25), 4)
+    dirs, wd = _sphere(24, 10, torch.eye(3, dtype=F64))
+    p = (r[:, None, None] * dirs).reshape(-1, 3)
+    wp = ((wr * r * r)[:, None] * wd).reshape(-1)
+    zw = torch.einsum("n,nbmij,ncq->nbmcqij", wp, _chains(TINY, parts[:2], p), _phi(TINY, p))
+    u, wu = gauss_legendre([0.0, 7.0], 40)
+    axis = u[:, None] * torch.tensor([0.0, 0.0, 1.0], dtype=F64)
+    second = torch.stack(
+        [torch.einsum("nbmcqij,njk->bmcqik", zw, coupling(p - v, 1.0, parts[2])) for v in axis]
+    )
+    last = _chains(TINY, (parts[4], parts[3]), axis)
+    wu = wu * u * u
+    on_axis = []
+    for ch in channels(5, 1):
+        s = [slice(l * l, (l + 1) ** 2) for l in ch.degrees]
+        on_axis.append(
+            4
+            * math.pi
+            * torch.einsum(
+                "u,ubmcqik,udsik,uer,mqrs->bced",
+                wu,
+                second[:, :, s[0], :, s[1]],
+                last[:, :, s[3]],
+                _phi(TINY, axis)[:, :, s[2]],
+                ch.dense(),
+            )
+        )
+    full = 0
+    points, weights_d = sphere_rule(14)
+    for d, w in zip(points, weights_d, strict=True):
+        rot = _frame(d).T
+        dm = _wigner(rot)
+        z2 = torch.einsum("pm,qn,ij,ubmcnjk,lk->ubpcqil", dm, dm, rot, second, rot)
+        z4 = torch.einsum("pm,ij,ubmjk,lk->ubpil", dm, rot, last, rot)
+        full = full + torch.einsum(
+            "u,ubmcqik,udsik,uer->bmcqerds", w * wu, z2, z4, _phi(TINY, u[:, None] * d)
+        )
+    return on_axis, full
+
+
+def test_order5_against_quadrature():
+    """Every channel at l_max 1 and the full tensor c_nu = sum_sigma c^sigma C^sigma by an
+    independent route, pattern ODD."""
+    on_axis, full = _brute_order5(tuple("near" if x else "far" for x in ODD))
+    got = project(5, TINY, {ODD: 1.0})
+    assert _rel(got, on_axis) < 1e-12
+    expected = torch.zeros_like(full)
+    for ch, c in zip(channels(5, 1), got, strict=True):
+        s = [slice(l * l, (l + 1) ** 2) for l in ch.degrees]
+        expected[:, s[0], :, s[1], :, s[2], :, s[3]] += torch.einsum(
+            "abcd,mnrs->ambncrds", c, ch.dense()
+        )
+    assert (expected - full).abs().max() < 1e-12 * full.abs().max()
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    ("degrees", "pattern"),
+    [((3, 3, 3, 3), None), ((1, 2, 3, 2), (True, False, False, True, False))],
+)
+def test_order5_higher_degrees(degrees: tuple[int, ...], pattern: tuple[bool, ...] | None):
+    """One tuple of degrees <= 3; 1e-10."""
+    basis = RadialBasis(n_s=2, p_h=1, l_max=3)
+    parts = ("full",) * 5 if pattern is None else tuple("near" if x else "far" for x in pattern)
+    l1, l2, l3, l4 = degrees
+    r, wr = gauss_legendre(np.arange(0, 7.01, 0.25), 4)
+    dirs, wd = _sphere(32, 16, torch.eye(3, dtype=F64))
+    p = (r[:, None, None] * dirs).reshape(-1, 3)
+    wp = ((wr * r * r)[:, None] * wd).reshape(-1)
+    phi2 = _phi(basis, p)[..., l2 * l2 : (l2 + 1) ** 2]
+    zw = torch.einsum("n,nbmij,ncq->nbmcqij", wp, chain(basis, l1, parts[:2], p), phi2)
+    u, wu = gauss_legendre([0.0, 7.0], 40)
+    axis = u[:, None] * torch.tensor([0.0, 0.0, 1.0], dtype=F64)
+    second = torch.stack(
+        [torch.einsum("nbmcqij,njk->bmcqik", zw, coupling(p - v, 1.0, parts[2])) for v in axis]
+    )
+    last = chain(basis, l4, (parts[4], parts[3]), axis)
+    phi3 = _phi(basis, axis)[..., l3 * l3 : (l3 + 1) ** 2]
+    tables = Order5(basis)
+    got = order5(tables, degrees, None if pattern is None else {pattern: 1.0})
+    for ch, c in zip(tables.channels[degrees], got, strict=True):
+        expected = torch.einsum(
+            "u,ubmcqik,udsik,uer,mqrs->bced",
+            4 * math.pi * wu * u * u,
+            second,
+            last,
+            phi3,
+            ch.dense(),
+        )
+        assert (c - expected).abs().max() < 1e-10 * expected.abs().max()
+
+
+@pytest.mark.slow
+def test_order5_against_grid():
+    """Channels of (1, 1, 1, 1) by trapezoid sums with FFT convolutions: c = h^6 sum_u sum_v
+    Tr[F(u) T^xi2(u - v) G(v)^T]."""
+    basis = RadialBasis(n_s=1, p_h=1, l_max=1)
+    parts = ("far", "near", "near", "far", "near")
+    h, n, size = 0.25, 48, 100
+    x = h * (torch.arange(n, dtype=F64) - (n - 1) / 2)  # avoids the origin
+    grid = torch.cartesian_prod(x, x, x)
+    d = torch.arange(size, dtype=F64)
+    d = h * torch.where(d < n, d, d - size)  # wrapped grid differences
+    differences = torch.cartesian_prod(d, d, d)
+    t_hat = {
+        part: torch.fft.rfftn(
+            coupling(differences, 1.0, part).reshape(size, size, size, 3, 3), dim=(0, 1, 2)
+        )
+        for part in set(parts[1:4])
+    }
+
+    def conv(f: torch.Tensor, part: str) -> torch.Tensor:
+        """h^3 sum_p f(p) T^part(u - p) at the grid points."""
+        out = []
+        for g in f.reshape(-1, n, n, n, 3, 3):
+            g_hat = torch.fft.rfftn(g, s=(size,) * 3, dim=(0, 1, 2))
+            z = torch.fft.irfftn(g_hat @ t_hat[part], s=(size,) * 3, dim=(0, 1, 2))
+            out.append(z[:n, :n, :n])
+        return h**3 * torch.stack(out).reshape(f.shape)
+
+    phi = _phi(basis, grid)[..., 1:].reshape(-1, 6).T  # [(beta, mu), n^3] of degree 1
+    z1 = conv(phi[..., None, None] * coupling(grid, 1.0, parts[0]), parts[1])
+    z4 = conv(phi[..., None, None] * coupling(grid, 1.0, parts[4]), parts[3])
+    f = (phi[None, :, :, None, None] * z1[:, None]).reshape(36, -1)
+    c = torch.stack(
+        [h**3 * f @ conv(phi[b][:, None, None] * z4, parts[2]).reshape(6, -1).T for b in range(6)],
+        dim=1,
+    ).reshape(2, 3, 2, 3, 2, 3, 2, 3)  # (beta_1, mu_1, ..., beta_4, mu_4)
+    tables = Order5(basis)
+    got = order5(tables, (1, 1, 1, 1), {tuple(p == "near" for p in parts): 1.0})
+    expected = 0
+    for ch, x in zip(tables.channels[1, 1, 1, 1], got, strict=True):
+        expected = expected + torch.einsum("abcd,mnrs->ambncrds", x, ch.dense())
+    assert (c - expected).abs().max() < 1e-11 * c.abs().max()
+
+
+def test_order5_patterns_and_reversal():
+    """Patterns sum to psi_5; reversal; float32 tables."""
+    tables = Order5(SMALL)
+    every = {xi: 1.0 for xi in itertools.product((True, False), repeat=5)}
+    degrees = sorted(tables.channels)
+    ring = [c for d in degrees for c in order5(tables, d)]
+    assert _rel([c for d in degrees for c in order5(tables, d, every)], ring) < 1e-13
+    assert _rel(reverse(5, ring, SMALL.l_max), ring) < 1e-13
+    assigned = [c for d in degrees for c in order5(tables, d, weights(5))]
+    assert _rel(reverse(5, assigned, SMALL.l_max), assigned) < 1e-13
+    single = Order5(SMALL, dtype=torch.float32)
+    low = [c for d in degrees for c in order5(single, d, weights(5))]
+    assert low[0].dtype == torch.float32 and _rel(low, assigned) < 2e-5
+
+
+def _energy5(
+    c: list[torch.Tensor], basis: RadialBasis, pos: torch.Tensor, w: torch.Tensor, eta: float = 1.0
+) -> torch.Tensor:
+    """Decomposed E_5, c^(eta) = eta^9 c."""
+    base = cluster_base(pos, w, basis, eta)
+    return eta**9 * (w * contract(base, channels(5, basis.l_max), c)).sum()
+
+
+def test_order5_rotation_and_eta():
+    """Rotation invariance and c^(eta) = eta^9 c^(1)."""
+    pos, w = _cluster(12, seed=2)
+    o = torch.linalg.qr(torch.randn(3, 3, generator=torch.Generator().manual_seed(3), dtype=F64))[0]
+    basis = RadialBasis(l_max=1)
+    c = compute(5, basis)
+    e = _energy5(c, basis, pos, w)
+    assert abs(_energy5(c, basis, pos @ o.T, w) / e - 1) < 1e-12
+    eta = 0.8
+    at_eta = _energy5(c, basis, pos, w, eta) / _exact(5, pos, w, eta)
+    scaled = _energy5(c, basis, eta * pos, w) / _exact(5, eta * pos, w, 1.0)
+    assert abs(at_eta - scaled) < 1e-12
+
+
+def _pattern_exact(pos: torch.Tensor, w: torch.Tensor, pattern: tuple[bool, ...]) -> torch.Tensor:
+    """Exact E_5[psi_5^xi] = Tr[prod_m W^(1/2) T^xi_m W^(1/2)]."""
+    s, n = w.sqrt().repeat_interleave(3), len(w)
+    m = torch.eye(3 * n, dtype=F64)
+    for x in pattern:
+        t = coupling(pos[:, None] - pos[None], 1.0, "near" if x else "far")
+        m = m @ (s[:, None] * t.transpose(1, 2).reshape(3 * n, 3 * n) * s[None, :])
+    return m.trace()
+
+
+@pytest.mark.slow
+def test_order5_cluster_energy():
+    """E_5 against Tr[(W T)^5]: kept weights exact (1e-12), assigned kernel decreasing to below
+    3e-3, ring kernel within 2e-2, patterns within 10 %."""
+    pos, w = _cluster(20, seed=1)
+    exact = _exact(5, pos, w, 1.0)
+    every = list(itertools.product((True, False), repeat=5))
+    single = {xi: _pattern_exact(pos, w, xi) for xi in every}
+    assigned = sum(float(lam) * single[xi] for xi, lam in weights(5).items())
+    assert abs(assigned / exact - 1) < 1e-12
+    basis = RadialBasis(l_max=4)
+    tables = Order5(basis)
+    base = cluster_base(pos, w, basis)
+    kinds = {"assigned": weights(5), "ring": None} | {xi: {xi: 1.0} for xi in every}
+    e = dict.fromkeys(itertools.product(kinds, (2, 3, 4)), 0.0)
+    for d, chans in tables.channels.items():
+        for kind, lam in kinds.items():
+            if kind in single and max(d) > 3:
+                continue
+            site = (w * contract(base, chans, order5(tables, d, lam))).sum()
+            for l_max in range(max(*d, 2), 5):
+                e[kind, l_max] = e[kind, l_max] + site
+    errors = [abs(e["assigned", l_max] / exact - 1) for l_max in (2, 3, 4)]
+    assert errors == sorted(errors, reverse=True) and errors[-1] < 3e-3
+    assert max(abs(e["ring", l_max] / exact - 1) for l_max in (2, 3, 4)) < 2e-2
+    assert max(abs(e[xi, 3] / single[xi] - 1) for xi in every) < 0.1
+
+
+@pytest.mark.slow
+def test_order5_quadrature_converged():
+    """A finer rule changes the order-5 coefficients by less than 1e-12."""
+    basis = RadialBasis(l_max=4)
+    degrees = [(0, 0, 0, 0), (1, 1, 1, 1), (2, 3, 1, 4), (4, 0, 4, 0), (4, 4, 4, 4)]
+    finer = Order5(basis, Quadrature(nodes=16, r_max=80.0, k_max=18.0))
+    tables = Order5(basis)
+    got = [c for d in degrees for c in order5(tables, d, weights(5))]
+    assert _rel(got, [c for d in degrees for c in order5(finer, d, weights(5))]) < 1e-12

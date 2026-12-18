@@ -1,5 +1,5 @@
 """Tests of dualectic.longrange.rings against quadratures, real-space twins and the exact rings
-of dualectic.reference; the scaling law in eta; pseudo-MBD."""
+of dualectic.reference; the scaling law in eta; pseudo-MBD; order 5."""
 
 import itertools
 import math
@@ -13,11 +13,12 @@ from scipy.special import erf, erfc
 
 from dualectic.decomposition.angular import channels
 from dualectic.decomposition.basis import RadialBasis
-from dualectic.decomposition.coefficients import compute, load
+from dualectic.decomposition.coefficients import compute, load, project
 from dualectic.decomposition.compress import load as load_factors
 from dualectic.decomposition.coupling import coupling
 from dualectic.decomposition.patterns import classes, shift, weights
 from dualectic.longrange import rings
+from dualectic.longrange.contract import pair_channels
 from dualectic.longrange.fields import cluster_base, reciprocal_base
 from dualectic.longrange.rings import (
     PAIR_K_CUT,
@@ -556,12 +557,108 @@ def test_float32():
         assert b.dtype == torch.float32 and abs(b.double() / a - 1) < 1e-5
 
 
+# ---------------------------------------------------------------------------------------------
+# order 5: pair channels, the shipped factors, the exact trace
+
+RANK5 = 12  # the rank of the shipped order-5 factors
+L2 = RadialBasis(l_max=2)
+
+
+@pytest.fixture(scope="module")
+def order5_l2() -> list[torch.Tensor]:
+    """Order-5 coefficients at l_max = 2."""
+    return project(5, L2, weights(5))
+
+
+def test_order5_of_a_cluster(order5_l2):
+    """E_5: pair channels equal four-index channels (1e-12), scaling in eta, and the regression
+    values."""
+    positions, w = _cluster(20, 12)
+    base = cluster_base(positions, w, L2)
+    pairs = pair_channels(2)
+    full = ring_energy(base, w, pairs, order5_l2)
+    assert abs(ring_energy(base, w, channels(5, 2), order5_l2) / full - 1) < 1e-12
+    eta = 1.3
+    scaled = ring_energy(cluster_base(positions / eta, w, L2, eta), w, pairs, order5_l2, eta)
+    assert scaled.item() == pytest.approx(eta**15 * full.item(), rel=1e-12)
+    compressed = ring_energy(base, w, pairs, load_factors(5, L2, RANK5))
+    assert round(100 * (full / _exact(5, positions, w) - 1).item(), 3) == 2.077
+    assert round(100 * (compressed / full - 1).item(), 3) == -0.439
+
+
+def test_order5_gradients():
+    """gradcheck of the compressed E_5."""
+    factors, pairs = load_factors(5, L2, RANK5), pair_channels(2)
+    positions, w = _cluster(6, 13)
+    inputs = [x.clone().requires_grad_() for x in (positions, w, torch.tensor(1.1, dtype=F64))]
+    assert torch.autograd.gradcheck(
+        lambda x, u, h: ring_energy(cluster_base(x, u, L2, h), u, pairs, factors, h), inputs
+    )
+    positions, w = _triclinic(5, 3)
+    inputs = [x.clone().requires_grad_() for x in (positions, w, TRICLINIC.clone())]
+    assert torch.autograd.gradcheck(
+        lambda x, u, c: ring_energy(reciprocal_base(x, u, c, L2), u, pairs, factors), inputs
+    )
+
+
+def test_order5_float32():
+    """float32 E_5 within 1e-5 of float64."""
+    factors, pairs = load_factors(5, L4, RANK5), pair_channels(4)
+    positions, w = _triclinic()
+    for base in (cluster_base(positions, w, L4), reciprocal_base(positions, w, TRICLINIC, L4)):
+        a = ring_energy(base, w, pairs, factors)
+        b = ring_energy(base.float(), w.float(), pairs, factors)
+        assert b.dtype == torch.float32 and abs(b.double() / a - 1) < 1e-5
+
+
+def test_long_range_energy_with_order5():
+    """Orders 2 to 5 within 2e-4 of the exact orders; regression of the truncation error."""
+    positions, w = _cluster(40, 10)
+    alpha, omega0 = 0.15 * w, 0.43
+    matrices, kw = coupling_matrices(positions, 1.0)
+    reference = energy(matrices, kw, alpha, torch.full((40,), omega0, dtype=F64))
+    sums, _ = ring_sums(matrices, kw, alpha, 5)
+    terms = [-omega0 * kappa(n) / (2 * math.pi * n) * sums[n - 2] for n in range(2, 6)]
+    rings_ = [(channels(n, 8), load(n, L8)) for n in (3, 4)]
+    rings_.append((pair_channels(4), load_factors(5, L4, RANK5)))
+    base = cluster_base(positions, alpha, L8)
+    model = long_range_energy(positions, alpha, omega0, 1.0, base, rings_)
+    assert abs(model / sum(terms) - 1) < 2e-4
+    assert round(abs(100 * (reference - sum(terms[:3])) / reference).item(), 3) == 0.572
+    assert round(abs(100 * (reference - model) / reference).item(), 3) == 0.269
+
+
+@pytest.mark.slow
+def test_order5_regression_at_l_max_4(systems):
+    """Regression of E_5 at l_max = 4, uncompressed and at rank 12, against the exact ring."""
+    c, pairs = project(5, L4, weights(5)), pair_channels(4)
+    positions = systems["cluster64"][0]
+    w = torch.ones(64, dtype=F64)
+    out = [(cluster_base(positions, w, L4), w, 1.0, _exact(5, positions, w))]
+    positions, cell, _ = systems["bulk4"]
+    sums = [ring_sums(*coupling_matrices(positions, 1.0, cell, (n,) * 3), w, 5)[0] for n in (8, 10)]
+    out.append((reciprocal_base(positions, w, cell, L4), w, 1.0, _richardson(sums, (8, 10), 5)[3]))
+    eta = 0.7
+    positions, w = _cluster(24, 911)
+    positions = positions / eta
+    out.append((cluster_base(positions, w, L4, eta), w, eta, _exact(5, positions, w, eta)))
+    errors, changes = [], []
+    for base, w, eta, exact in out:
+        full = ring_energy(base, w, pairs, c, eta)
+        errors.append(round(100 * (full / exact - 1).item(), 3))
+        compressed = ring_energy(base, w, pairs, load_factors(5, L4, RANK5), eta)
+        changes.append(round(100 * (compressed / full - 1).item(), 3))
+    assert errors == [-0.185, 0.236, 0.064]
+    assert changes == [0.118, -0.069, -0.841]
+
+
 def test_ring_energy_fused():
     """fused=True (kernel K2) equals the plain path: energy 1e-13, derivatives 1e-12."""
     positions, w = _cluster(10, 21)
     eta = torch.tensor(1.1, dtype=F64)
     inputs = [t.clone().requires_grad_() for t in (positions, w, eta)]
     rings_ = [(channels(n, 4), load_factors(n, L4, 16)) for n in (3, 4)]
+    rings_.append((pair_channels(4), load_factors(5, L4, RANK5)))
     for chans, factors in rings_:
         base = cluster_base(inputs[0], inputs[1], L4, inputs[2])
         out = [ring_energy(base, inputs[1], chans, factors, inputs[2], f) for f in (True, False)]

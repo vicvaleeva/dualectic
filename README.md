@@ -205,7 +205,9 @@ energies, forces, stresses = model.forward_batch(
 
 ## Good to know
 
-- Orders up to four atoms are included; higher ones are left out.
+- Rings of up to four atoms are included by default. Rings of five atoms can be switched on
+  (`n_max=5`, or `--n-max 5` in training); they cost more, and you may have to compute their
+  tables first: see [Ring order 5](docs/details.md#ring-order-5). Higher orders are left out.
 - Training takes structures that are periodic in all directions or in none.
 - Apple GPUs do not work.
 

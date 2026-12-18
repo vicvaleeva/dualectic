@@ -11,12 +11,13 @@ one evaluation of the energy but not in general: they are either given as input,
 model, predicted by the ACE from the surroundings of each atom, so that they change as the atoms
 move. The oscillators are coupled by dipole fields damped by a Gaussian of width 1/η. The energy
 of the coupled oscillators is expanded in rings: a **ring of order n** is a closed loop of n
-couplings through n atoms. ***dualectic*** keeps the orders n = 2, 3, 4:
+couplings through n atoms. ***dualectic*** keeps the orders n = 2, 3, 4, and optionally 5
+([Ring order 5](#ring-order-5)):
 
     E_LR = -(ω0 / 2π) Σ_{n=2}^{n_max} κ_n s_n E_n,    κ_n = ∫_0^∞ dx / (1 + x²)^n,
 
 where E_n sums the rings of order n weighted by the polarisabilities and s_n = 1/n (learnable in
-training). Order 2 is the pairwise term; orders 3 and 4 are the many-body terms. Every E_n is
+training). Order 2 is the pairwise term; orders 3 and above are the many-body terms. Every E_n is
 evaluated with fast Fourier transforms on a **mesh** (a regular grid over the cell, as in
 particle-mesh Ewald), from coefficients that are computed once and shipped with the package;
 above about 10⁴ atoms the cost is proportional to the number of atoms.
@@ -53,7 +54,7 @@ one NVIDIA H100 at the largest size that fit (98 304 to 786 432 atoms).
 
 | setting | default | how to choose |
 |---|---|---|
-| `n_max` | 4 | 2 is the pairwise term alone. Truncating at 4 changed the energy by -0.58 % (water) and -2.0 % (bundle), the forces by 1.3 % and 2.1 % of their root mean square. |
+| `n_max` | 4 | 2 is the pairwise term alone. Truncating at 4 changed the energy by -0.58 % (water) and -2.0 % (bundle), the forces by 1.3 % and 2.1 % of their root mean square. 5 adds the rings of five atoms ([below](#ring-order-5)). |
 | `l_max` | 8 (`RadialBasis`), 5 (training) | Error of the forces apart from the truncation: 0.56 / 0.61 % (water / bundle) at 4, 0.20 / 0.12 % at 8; of the energy at most 0.051 %. Time: 1.9, 2.8, 5.1, 9.4, 15 µs/atom for l_max 4 to 8. |
 | `rank` | 16 | As in the paper. `None` uses the uncompressed coefficients; `scripts/precompute/make_factors.py` makes other ranks. |
 | η, ω0 | 1/η = 2.5 Å, ω0 = 0.43 Ha | The paper's values; the shipped coefficients hold for every η. Learned in training. |
@@ -88,6 +89,34 @@ pseudo-MBD (which exists only while the upper end lies below 1). Then use smalle
 polarisabilities; or fit to data, where the learned s_n fit the truncated series rather than sum
 it (`--order-weights`: starting n s_n, `--delta`: how far they move); or use `--n-max 2`.
 
+## Ring order 5
+
+`n_max=5` (in training `--n-max 5`) adds the rings through five atoms. The paper does not use
+it.
+
+```python
+model = Dualectic(RadialBasis(l_max=4), n_max=5)  # rank5=12 is the default
+```
+
+**Tables.** Order 5 reads its own table of compressed coefficients (factors). Rank 12 is
+shipped for l_max up to 4. For a larger l_max, or another rank, compute the table once:
+
+```sh
+export DUALECTIC_DATA=~/dualectic-data   # optional: where your tables are kept
+python scripts/precompute/make_factors5.py fit work5 --rank 12 --l-max 5
+python scripts/precompute/make_factors5.py assemble work5 --rank 12 --l-max 5
+```
+
+`fit` writes one result file per group of channels into the directory `work5`; it can be stopped
+and run again, and `--shard i/n` splits the work over n jobs. `assemble` writes the table to
+`$DUALECTIC_DATA` if that is set, otherwise into the installed package. A table made at one
+l_max serves every smaller l_max. After that, `Dualectic(RadialBasis(l_max=5), n_max=5)` and
+`--n-max 5 --l-max 5` find it; `rank5=` and `--rank5` choose another rank. The fits took about
+4 core-hours at l_max 4, 6 at l_max 5 and 36 at l_max 8 (rank 12; the time to compute the
+coefficients comes on top), with 8 GB of memory per job at l_max 8.
+
+Orders above 5 are not implemented.
+
 ## Training
 
 Structures must be periodic in all three directions or in none. Use the trained model with the
@@ -106,7 +135,8 @@ baseline of per-element constant energies. Stage 1 (the first 3/4 of the epochs,
 | option | default | meaning |
 |---|---|---|
 | `--alpha EL=BOHR3 ...` | required unless `--n-max 0` | starting polarisability per element, bohr³ |
-| `--n-max` | 4 | last ring order; 2 pairwise only; 0 trains the ACE alone |
+| `--n-max` | 4 | last ring order; 2 pairwise only; 0 trains the ACE alone; 5 needs the order-5 table for `--l-max` ([Ring order 5](#ring-order-5)) |
+| `--rank5` | 12 | rank of the order-5 table |
 | `--l-max` | 5 | angular cutoff of the rings |
 | `--ace C,R,L,NU,RANK,CUT` | 16,8,3,3,8,5.0 | ACE channels, radial functions, l_max, correlation order, rank, cutoff (Å) |
 | `--valid FILE`, `--valid-fraction` | 0.05 | validation structures |
@@ -140,8 +170,8 @@ shapes of every function: its docstring.
 
 - One frequency ω0 for all atoms; the damping does not depend on the elements; no
   self-consistent screening (polarisabilities are inputs, or learned).
-- The series is truncated at n = 4 and diverges where the spectral interval reaches -1.
-- Non-periodic directions: orders 3 and 4 use a padded periodic cell; only the pairwise term is in
+- The series is truncated at n = 4 (or 5) and diverges where the spectral interval reaches -1.
+- Non-periodic directions: orders 3 and above use a padded periodic cell; only the pairwise term is in
   free space. Training takes structures periodic in all directions or in none.
 - `PseudoMBD` handles periodic cells, slabs and finite systems, not wires.
 - Devices: CPU and CUDA. Apple MPS does not work (no float64).

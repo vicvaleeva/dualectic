@@ -257,6 +257,8 @@ def spec(model: Dualectic) -> dict:
         "long_range": model.long_range,
         "ace": None,
     }
+    if model.n_max == 5:
+        out["rank5"] = model.rank5
     if ace is not None:
         out["ace"] = {
             "n_species": ace.embedding.shape[0],
@@ -293,6 +295,7 @@ def build(spec: dict) -> Dualectic:
         ace,
         short_range=spec["short_range"],
         long_range=spec["long_range"],
+        rank5=spec.get("rank5", 12),
     )
 
 

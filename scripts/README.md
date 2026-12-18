@@ -41,6 +41,19 @@ platform it can end in other local minima, with slightly different errors (one c
 Linux against 0.0180 as shipped, from macOS); the paper uses the shipped files. Each file stores its provenance; the
 recorded times are 3.4 s for the coefficients and 2.7 hours with 2 threads for the rank-16 factors.
 
+Ring order 5 has its own table, computed and compressed one group of channels at a time:
+
+```sh
+python scripts/precompute/make_factors5.py fit OUT --rank 12 --l-max 4    # OUT: a work directory
+python scripts/precompute/make_factors5.py assemble OUT --rank 12 --l-max 4
+```
+
+`fit` can be rerun (finished groups are skipped) and split over the tasks of a job array with
+`--shard $SLURM_ARRAY_TASK_ID/N`, one core each; `assemble` then writes
+`factors5_*_r12.npz` to `$DUALECTIC_DATA` if set, else to `src/dualectic/data/`. The shipped file
+is rank 12 up to l_max 4 (4.3 core-hours of fits). See
+[Ring order 5](../docs/details.md#ring-order-5).
+
 ## `train/`: the phosphorus fits
 
 ACE plus long range fitted to the phosphorus data of V. L. Deringer, M. A. Caro and G. Csányi,

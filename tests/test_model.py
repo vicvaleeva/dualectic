@@ -15,7 +15,7 @@ from dualectic.decomposition.basis import RadialBasis
 from dualectic.decomposition.coefficients import load
 from dualectic.longrange.fields import cluster_base
 from dualectic.longrange.mesh import mesh_base
-from dualectic.longrange.rings import kappa, long_range_energy, pair_energy
+from dualectic.longrange.rings import kappa, long_range_energy, pair_energy, ring_energy
 from dualectic.model import ALPHA, ETA, OMEGA0, Dualectic
 from dualectic.reference import coupling_matrices, energy, ring_sums
 from dualectic.shortrange.ace import ACE
@@ -214,12 +214,35 @@ def test_compressed_against_uncompressed():
 
 
 def test_n_max_values():
-    """n_max 2, 3, 4 give that many series weights; other values raise ValueError."""
-    for n in (2, 3, 4):
-        assert len(Dualectic(L4, n_max=n, rank=None).series) == n - 1
-    for n in (1, 5):
-        with pytest.raises(ValueError, match="ring orders are 2, 3 and 4"):
+    """n_max 2 to 5 give that many series weights; other values raise ValueError."""
+    for n in (2, 3, 4, 5):
+        assert len(Dualectic(L4, n_max=n).series) == n - 1
+    for n in (1, 6):
+        with pytest.raises(ValueError, match="ring orders are 2 to 5"):
             Dualectic(L4, n_max=n)
+
+
+def test_order_5():
+    """n_max = 5 adds -(omega0 kappa_5 s_5 / (2 pi)) E_5; forces by differences; an l_max
+    without order-5 factors is refused."""
+    four, five = Dualectic(L4), Dualectic(L4, n_max=5)
+    for x, alpha, cell in _systems():
+        base = (
+            cluster_base(x, alpha, L4, ETA) if cell is None else mesh_base(x, alpha, cell, L4, ETA)
+        )
+        _, chans, data = five._rings[-1]
+        e5 = ring_energy(base, alpha, chans, data, ETA)
+        extra = five.energy(x, cell, alpha=alpha) - four.energy(x, cell, alpha=alpha)
+        assert torch.allclose(extra, -OMEGA0 / (2 * math.pi) * kappa(5) / 5 * e5, rtol=1e-10)
+        _, forces, _ = five(x, cell, alpha=alpha)
+        h, d = 1e-4, torch.zeros_like(x)
+        d[3, 1] = 1.0
+        fd = five.energy(x + h * d, cell, alpha=alpha) - five.energy(x - h * d, cell, alpha=alpha)
+        assert abs(forces[3, 1] + fd / (2 * h)) < 1e-7 * forces.abs().max()
+    with pytest.raises(ValueError, match="up to l_max = 4, not 8"):
+        Dualectic(L8, n_max=5)
+    with pytest.raises(FileNotFoundError, match="make_factors5.py"):
+        Dualectic(L4, n_max=5, rank5=7)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -531,7 +554,7 @@ def test_fused_routing(monkeypatch):
         assert calls == []
 
 
-@pytest.mark.parametrize(("with_ace", "n_max"), [(True, 4), (False, 3)])
+@pytest.mark.parametrize(("with_ace", "n_max"), [(True, 4), (False, 5)])
 def test_fused_equals_plain(with_ace: bool, n_max: int):
     """Fused against plain: float64 1e-13 / 1e-12; float32 energy 8e-7, forces 6e-5, stress 2e-5."""
     model, single = (

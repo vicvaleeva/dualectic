@@ -3,15 +3,15 @@
     E = sum_j e_j + E_LR,   E_LR = -(omega0 / (2 pi)) sum_{n=2}^{n_max} kappa_n s_n E_n[psi_n],
 
 with weights w = alpha (Eq. eq:mbd_sum_rings for equal frequencies) and learnable series weights
-s_n (1/n initially). n = 2 is the exact pair term, n = 3, 4 the compressed rings of
-Eq. eq:compressed_energy (or Eq. eq:energy_coefficients uncompressed). With an ACE,
+s_n (1/n initially). n = 2 is the exact pair term, n = 3, 4, 5 the compressed rings of
+Eq. eq:compressed_energy (n = 3, 4 also uncompressed, Eq. eq:energy_coefficients). With an ACE,
 alpha_j = exp of its second readout; otherwise the caller gives alpha.
 
 Units: lengths L, eta in 1/L, alpha in L^3, energies in the unit of omega0. The defaults ETA,
 OMEGA0, ALPHA are in Angstrom and eV. Coefficients and factors stay float64.
 
 periodic: flags of the rows of cell; where False, the pair term treats that direction in free
-space (longrange.freespace) and orders 3, 4 keep the cell as given. None: all periodic.
+space (longrange.freespace) and orders 3 to 5 keep the cell as given. None: all periodic.
 """
 
 import math
@@ -29,6 +29,7 @@ from dualectic.decomposition.basis import RadialBasis
 from dualectic.kernels import Backend, backend, extras, resolve, warp
 from dualectic.kernels.spread import offsets
 from dualectic.longrange import batch, freespace, mesh, meshplan, pair, stack
+from dualectic.longrange.contract import pair_channels
 from dualectic.longrange.fields import cluster_base
 from dualectic.longrange.meshplan import counts
 from dualectic.longrange.rings import kappa, pair_energy, ring_energy
@@ -41,10 +42,20 @@ OMEGA0 = 0.43 * Hartree  # eV
 ALPHA = 10 * Bohr**3  # Angstrom^3
 
 
-def _rings(basis: RadialBasis, n_max: int, rank: int | None, device: torch.device) -> list:
-    """(order, channels, coefficients or factors) of orders 3..n_max, float64 on device."""
+def _rings(
+    basis: RadialBasis, n_max: int, rank: int | None, rank5: int, device: torch.device
+) -> list:
+    """(order, channels, coefficients or factors) of orders 3..n_max, float64 on device.
+
+    Order 5: pair channels and compress.load(5, basis, rank5).
+    """
     out = []
     for n in range(3, n_max + 1):
+        if n == 5:
+            chans = pair_channels(basis.l_max, device=device)
+            data = compress.load(5, basis, rank=rank5, device=device)
+            out.append((n, chans, data))
+            continue
         chans = channels(n, basis.l_max, device=device)
         if rank is None:
             data = coefficients.load(n, basis, device=device)
@@ -69,8 +80,10 @@ class Dualectic(nn.Module):
 
     Args:
         basis: radial basis and l_max of the rings (RadialBasis(l_max=4..8) in the paper).
-        n_max: highest ring order, 2 (pair term only), 3 or 4.
+        n_max: highest ring order, 2 (pair term only) to 5.
         rank: CP rank of orders 3 and 4 (16 is shipped), or None for uncompressed coefficients.
+        rank5: CP rank of order 5 (12 is shipped for l_max <= 4; for larger l_max or another
+            rank make the factors with scripts/precompute/make_factors5.py).
         ace: short-range model, or None to give alpha per call.
         eta: damping 1/Angstrom (learnable); omega0: frequency in eV (learnable).
         short_range, long_range: switch the parts; without short_range the ACE gives only alpha.
@@ -96,18 +109,19 @@ class Dualectic(nn.Module):
         short_range: bool = True,
         long_range: bool = True,
         fused: Backend = "auto",
+        rank5: int = 12,
     ):
         super().__init__()
-        if n_max not in (2, 3, 4):
-            raise ValueError(f"n_max = {n_max}: the ring orders are 2, 3 and 4")
-        self.basis, self.n_max, self.rank, self.ace = basis, n_max, rank, ace
+        if n_max not in (2, 3, 4, 5):
+            raise ValueError(f"n_max = {n_max}: the ring orders are 2 to 5")
+        self.basis, self.n_max, self.rank, self.rank5, self.ace = basis, n_max, rank, rank5, ace
         self.short_range, self.long_range = short_range and ace is not None, long_range
         self.fused = fused
         f64 = torch.float64
         self.eta = nn.Parameter(torch.tensor(eta, dtype=f64))
         self.omega0 = nn.Parameter(torch.tensor(omega0, dtype=f64))
         self.series = nn.Parameter(1 / torch.arange(2, n_max + 1, dtype=f64))
-        self._rings = _rings(basis, n_max, rank, self.eta.device)
+        self._rings = _rings(basis, n_max, rank, rank5, self.eta.device)
 
     @property
     def fused(self) -> Backend:
@@ -169,7 +183,7 @@ class Dualectic(nn.Module):
     def _apply(self, fn: Callable[[Tensor], Tensor], recurse: bool = True) -> "Dualectic":
         """Module.to and relatives; channels and factors follow the device in float64."""
         super()._apply(fn, recurse)
-        self._rings = _rings(self.basis, self.n_max, self.rank, self.eta.device)
+        self._rings = _rings(self.basis, self.n_max, self.rank, self.rank5, self.eta.device)
         return self
 
     def long_range_energy(

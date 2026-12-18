@@ -118,11 +118,14 @@ def add_run_options(p: argparse.ArgumentParser) -> None:
         metavar="FILE",
         help="model file whose ACE starts the fit (needs --solve-frames 0)",
     )
-    p.add_argument("--n-max", type=int, choices=(0, 2, 3, 4), help="last ring order; 0: ACE only")
+    p.add_argument(
+        "--n-max", type=int, choices=(0, 2, 3, 4, 5), help="last ring order; 0: ACE only"
+    )
     p.add_argument("--l-max", type=int, metavar="L", help="angular cutoff of the rings")
     p.add_argument(
         "--rank", type=rank_option, metavar="R", help="CP rank of the ring coefficients, or none"
     )
+    p.add_argument("--rank5", type=int, default=12, metavar="R", help="CP rank of ring order 5")
     p.add_argument(
         "--ace",
         type=ace_option,
@@ -350,7 +353,16 @@ def main(argv: list[str] | None = None) -> None:
     def model_of(ace: tuple | None) -> Dualectic:
         ace = ace or models.ACE_DEFAULT
         return models.new_model(
-            species, alpha, ace, a.l_max, a.n_max, a.rank, a.seed, a.omega0, a.order_weights
+            species,
+            alpha,
+            ace,
+            a.l_max,
+            a.n_max,
+            a.rank,
+            a.seed,
+            a.omega0,
+            a.order_weights,
+            a.rank5,
         )
 
     header = {

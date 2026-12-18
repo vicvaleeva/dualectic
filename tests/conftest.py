@@ -1,8 +1,12 @@
 """Fixtures shared by the simulation tests."""
 
+import os
+
 import pytest
 
 from tests.systems import model_file
+
+os.environ.pop("DUALECTIC_DATA", None)  # the tests read the shipped tables
 
 
 @pytest.fixture(scope="module")

@@ -26,12 +26,14 @@ def new_model(
     seed: int = 0,
     omega0: float = 0.43,
     order_weights: Sequence[float] | None = None,
+    rank5: int = 12,
 ) -> Dualectic:
     """ACE plus ring series, float64 on the CPU, ACE parameters drawn from seed.
 
     alpha: polarisability per element in bohr^3, the start of the polarisability readout
     (independent of the environment); omega0 in Hartree; order_weights: starting n s_n,
-    n = 2..n_max (None: 1); rank None: uncompressed ring coefficients. n_max 0: the ACE alone
+    n = 2..n_max (None: 1); rank None: uncompressed ring coefficients (orders 3 and 4); rank5:
+    CP rank of order 5. n_max 0: the ACE alone
     (no long-range part; alpha may be None). ValueError for a missing alpha.
     """
     a = ACE(len(species), *ace, torch.Generator().manual_seed(seed))
@@ -43,7 +45,7 @@ def new_model(
     basis, start = RadialBasis(l_max=l_max), omega0 * Hartree
     if n_max == 0:
         return Dualectic(basis, 2, rank, a, omega0=start, long_range=False)
-    out = Dualectic(basis, n_max, rank, a, omega0=start)
+    out = Dualectic(basis, n_max, rank, a, omega0=start, rank5=rank5)
     if order_weights is not None:
         if len(order_weights) != n_max - 1:
             raise ValueError(

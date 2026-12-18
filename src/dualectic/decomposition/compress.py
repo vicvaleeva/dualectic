@@ -15,7 +15,11 @@ cosine of at most _ANGLE with the residual, or no damping lowers the objective; 
 
 Layout: per ring order a list over angular.channels(n, l_max) of the n - 1 factors
 U^{sigma,m} [n_rad, R_sigma] (input of contract.contract_cp). Units eta = 1; for eta every factor
-is multiplied by eta^(3(n+1)/(2(n-1))).
+is multiplied by eta^(3(n+1)/(2(n-1))). Order 5 channels go by angular.channel_labels.
+
+Files: orders 3 and 4 share factors_*_r{rank}.npz, order 5 has factors5_*_r{rank}.npz. A file
+is read from the directory $DUALECTIC_DATA if it is there, else from the package; files are
+written to $DUALECTIC_DATA if set, else to the package.
 
 Sources: damping update of H. B. Nielsen, "Damping parameter in Marquardt's method",
 IMM-REP-1999-05, Technical University of Denmark (1999). Non-existence of best low-rank
@@ -24,6 +28,7 @@ approximations: V. de Silva and L.-H. Lim, SIAM J. Matrix Anal. Appl. 30, 1084-1
 
 import json
 import math
+import os
 import string
 from collections.abc import Sequence
 from pathlib import Path
@@ -286,7 +291,7 @@ def _label(degrees: tuple[int, ...], intermediate: tuple[int, ...]) -> str:
 
 
 def label(channel: Channel) -> str:
-    """Channel name: its degrees joined by "_" ("1_1_2")."""
+    """Channel name: degrees, then L and the intermediate degree ("1_1_2", "1_1_2_2_L2")."""
     return _label(channel.degrees, channel.intermediate)
 
 
@@ -326,22 +331,43 @@ def stars(order: int, l_max: int, ranks: Sequence[int]) -> int:
     return sum(r * ch.value.numel() for ch, r in zip(chans, ranks, strict=True))
 
 
-def _path(basis: RadialBasis, rank: int) -> Path:
-    """Data file of the factors of orders 3 and 4."""
-    return _DATA / f"factors_q{basis.q}_ns{basis.n_s}_ph{basis.p_h}_r{rank}.npz"
+def data_dir() -> Path:
+    """Directory new factor files are written to: $DUALECTIC_DATA if set, else the package's."""
+    own = os.environ.get("DUALECTIC_DATA")
+    return Path(own).expanduser() if own else _DATA
+
+
+def _name(basis: RadialBasis, rank: int, order: int) -> str:
+    """File name of the factors: orders 3 and 4 share one file, order 5 has its own."""
+    stem = "factors5" if order == 5 else "factors"
+    return f"{stem}_q{basis.q}_ns{basis.n_s}_ph{basis.p_h}_r{rank}.npz"
+
+
+def _path(basis: RadialBasis, rank: int, order: int = 4) -> Path:
+    """The file to read: in data_dir() if it is there, else in the package."""
+    name = _name(basis, rank, order)
+    own = data_dir() / name
+    return own if own.exists() else _DATA / name
 
 
 def save(
     basis: RadialBasis, rank: int, factors: dict[int, list[list[Tensor]]], provenance: str
 ) -> Path:
-    """Write factors {order: layout} and provenance (JSON) to the data file of basis and rank."""
+    """Write factors {order: layout} and provenance (JSON) to data_dir(); returns the path.
+
+    factors holds orders 3 and 4, or order 5 alone (ValueError otherwise).
+    """
+    names = {_name(basis, rank, order) for order in factors}
+    if len(names) != 1:
+        raise ValueError("orders 3 and 4 and order 5 are saved in separate files")
     arrays = {
         f"u{order}_{_label(*lab)}_{m}": u.numpy()
         for order, fs in factors.items()
         for lab, us in zip(channel_labels(order, basis.l_max), fs, strict=True)
         for m, u in enumerate(us)
     }
-    path = _path(basis, rank)
+    path = data_dir() / names.pop()
+    path.parent.mkdir(parents=True, exist_ok=True)
     np.savez(path, provenance=np.array(provenance), **arrays)
     return path
 
@@ -353,26 +379,28 @@ def load(
     dtype: torch.dtype = torch.float64,
     device: torch.device | str = "cpu",
 ) -> list[list[Tensor]]:
-    """Shipped factors of ring order 3 or 4 for the radial parameters of basis and the rank.
+    """Factors of ring order 3, 4 or 5 for the radial parameters of basis and the rank.
 
     Channels of angular.channel_labels(order, basis.l_max). Order 4 has the rank in every
-    channel and twice it in (0, 0, 0); order 3 has full rank. Shipped: rank 16 (make others with
-    scripts/precompute/make_factors.py). FileNotFoundError if no file exists; ValueError if
-    basis.l_max exceeds the file's.
+    channel and twice it in (0, 0, 0), order 3 full rank, order 5 the rank and twice it in
+    (0, 0, 0, 0; 0). Shipped: rank 16 for orders 3 and 4 (l_max <= 8), rank 12 for order 5
+    (l_max <= 4); scripts/precompute/make_factors.py and make_factors5.py make others.
+    FileNotFoundError if no file exists; ValueError if basis.l_max exceeds the file's.
     """
-    path = _path(basis, rank)
+    path = _path(basis, rank, order)
+    script = "make_factors5.py" if order == 5 else "make_factors.py"
     if not path.exists():
         raise FileNotFoundError(
-            f"no factors {path.name}: rank {rank} is not shipped for this basis "
-            "(scripts/precompute/make_factors.py makes it)"
+            f"no factors {path.name} in {data_dir()} or the package: make them with "
+            f"scripts/precompute/{script}"
         )
     labels = channel_labels(order, basis.l_max)
     with np.load(path) as table:
         if f"u{order}_{_label(*labels[-1])}_0" not in table.files:
             stored = max(int(k.split("_")[1]) for k in table.files if k.startswith(f"u{order}_"))
             raise ValueError(
-                f"{path.name} holds the order-{order} factors up to l_max = {stored}, "
-                f"not {basis.l_max}"
+                f"{path} holds the order-{order} factors up to l_max = {stored}, not "
+                f"{basis.l_max}: make them with scripts/precompute/{script}"
             )
         return [
             [
@@ -383,7 +411,7 @@ def load(
         ]
 
 
-def provenance(basis: RadialBasis, rank: int = 16) -> dict:
+def provenance(basis: RadialBasis, rank: int = 16, order: int = 4) -> dict:
     """Provenance stored with the factors (basis, source hashes, fit parameters, errors, steps)."""
-    with np.load(_path(basis, rank)) as table:
+    with np.load(_path(basis, rank, order)) as table:
         return json.loads(str(table["provenance"]))

@@ -362,6 +362,18 @@ def test_init_from_a_short_range_model(tmp_path):
     assert torch.equal(model.ace.readout[..., 0], saved.ace.readout[..., 0])
 
 
+def test_ring_order_5(tmp_path):
+    """--n-max 5 trains with the order-5 factors of --rank5; the model file keeps the rank."""
+    _fit(tmp_path, "five", "--n-max", "5", "--epochs", "1", *FAST)
+    model, *_ = train.load(tmp_path / "five" / "best.pt")
+    assert model.n_max == 5 and model.rank5 == 12 and len(model.series) == 4
+    assert core.spec(model)["rank5"] == 12 and "rank5" not in core.spec(configs.model(n_max=4))
+    record = json.loads((tmp_path / "five" / "log.jsonl").read_text().splitlines()[-1])
+    assert np.isfinite(record["val"]["loss"])
+    with pytest.raises(FileNotFoundError, match="make_factors5.py"):
+        _fit(tmp_path, "none", "--n-max", "5", "--rank5", "7", "--epochs", "0", *FAST)
+
+
 def test_omega0_option(tmp_path):
     """--omega0 (Hartree) is the starting frequency of the fit."""
     from ase.units import Hartree
