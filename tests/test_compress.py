@@ -631,7 +631,8 @@ def _check_shipped5(tuples: list[tuple[int, ...]], flipped: list[tuple[int, ...]
     """Shipped order-5 factors: l_max 4, seed 0, rank 12 (24 in (0, 0, 0, 0; 0)); a smaller l_max
     gets its channels, a larger one raises ValueError; on the given tuples and their reversals
     the stored errors match computed coefficients and the factors are stationary for the ridge
-    objective (cosine <= 1e-8)."""
+    objective: cosine <= 1e-8, plus 1e-12 over the error for the rounding of the coefficients,
+    which differs between platforms."""
     info = provenance(REFERENCE, 12, 5)
     assert info["basis"] == {"q": 1.25, "n_s": 13, "p_h": 3, "l_max": 4}
     assert info["rank"] == 12 and info["seed"] == 0
@@ -659,7 +660,8 @@ def _check_shipped5(tuples: list[tuple[int, ...]], flipped: list[tuple[int, ...]
             error = float((_weighted(_cp(us), g) - x).norm() / x.norm())
             assert error == pytest.approx(info["weighted_errors"][name], abs=1e-12)
             assert info["reversed"][name] == (d in flipped)
-            assert _cosine(x, [root @ u for root, u in zip(g, us, strict=True)]) <= 1e-8
+            cosine = _cosine(x, [root @ u for root, u in zip(g, us, strict=True)])
+            assert cosine <= 1e-8 + 1e-12 / error
 
 
 def test_shipped_order5_factors():
