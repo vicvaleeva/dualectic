@@ -4,75 +4,82 @@
   "m": "copies of the unit cell along each cell row; n_atoms = m^3 times the unit cell's",
   "grid": "points per axis of the shifted k-grid of the reference: max(1, G / m), G = 16",
   "unit_grid": "m grid: the grid of the unit cell with the same k density",
-  "status": "ok; over budget (stopped, or predicted above the budget); over memory (out of memory, or predicted); failed (an error); killed (by a signal, out of memory); skipped (a smaller size did not finish, or no reference)",
-  "predicted": "true: the status was predicted, the point was not run; predicted_seconds (the wall time of the process; of a model: one step) or predicted_bytes from a smaller size",
+  "status": "ok; over budget; over memory; failed (an error); killed (by a signal); skipped (a smaller size did not finish, or no reference)",
+  "predicted": "true: the status was predicted from a smaller size, the point was not run; predicted_seconds or predicted_bytes",
   "budget": "seconds allowed to the point's process; memory: bytes of the device",
-  "seconds": "wall time of one step: model energy and forces, minimum over repeats after warmup calls; reference energy, forces and stress on its grid, after warmup calls",
+  "seconds": "wall time of one step, minimum over the timed calls after the warm-up calls: model energy and forces; reference energy, forces and stress",
   "median": "seconds, median of the timed calls",
   "wall": "seconds, the whole process of the point",
   "peak_memory": "bytes allocated on the GPU at the peak of the timed calls (null on the CPU)",
-  "max_rss": "bytes, peak resident set of the process at the end of the timed calls",
+  "max_rss": "bytes, peak resident set of the process after the timed calls",
   "energy": "eV per supercell; energy_mev_per_atom in meV",
-  "rings": "eV per supercell: E^(n)_ref, n = 2..4 (reference); model.rings: E^(n) of the model",
-  "rings_error": "a reference whose energy-forces-stress step finished but its rings did not: the status of the rings; the model points then use the tiled reference",
+  "rings": "eV per supercell: E^(n)_ref, n = 2..4; model.rings: E^(n) of the model",
+  "rings_error": "status of the rings of a reference whose energy-forces-stress step finished",
   "rms_force": "eV/Angstrom, RMS over the 3N components of the reference forces",
-  "spectral_interval": "[min, max] eigenvalue of A^(1/2) T A^(1/2) at omega = 0 over the k-points of the grid: the energy exists while max < 1, the ring series converges only inside (-1, 1) (series_converges)",
-  "convergence": "unit cell: changes between successive grids of grids: relative energy, rings and forces (RMS change over rms_force of the finer grid); energy in meV per atom",
-  "against_tiled": "direct reference against the unit cell on grid m grid(m) repeated m^3 times: |E / E_tiled - 1|, per order, and RMS(F - F_tiled) / rms_force",
-  "reference": "of a model record: values of the reference used, kind direct (the supercell's own) or tiled (the unit cell's, tile^3 copies), its grid and cache key",
-  "errors": "as bench.harness and the table_*.json records: percent of |reference energy| and meV per atom; forces RMS in per cent of the reference rms_force",
-  "converged": "last change of the unit-cell energy (last_change, meV per atom) below 0.1 times the smallest of |dE|, |T|, |D|, |D_3|, |D_4| in meV per atom"
+  "spectral_interval": "[min, max] eigenvalue of A^(1/2) T A^(1/2) at omega = 0 over the grid",
+  "convergence": "unit cell, between successive grids: relative change of energy and rings, energy change in meV per atom, RMS force change over rms_force of the finer grid",
+  "against_tiled": "direct against tiled reference: |E / E_tiled - 1| per order, and RMS(F - F_tiled) / rms_force",
+  "reference": "of a model record: the reference used, direct or tiled (tile^3 copies)",
+  "errors": "energy errors in percent of |E_ref| (orders: of |E^(n)_ref|) and meV per atom; forces RMS in percent of rms_force; truncation T, decomposition D, E - E_ref = T + D"
  },
- "veclib_maximum_threads": "1",
+ "system": "water",
  "sources": {
-  "bench/harness.py": "760e8b463c35c77a",
-  "bench/pseudo_mbd.py": "ac1d6516926b19f7",
-  "bench/table.py": "ea99aaf69a03076e",
-  "bench/timing.py": "80dcd2beff70e71c",
+  "bench/__init__.py": "666bf39f6e21b27e",
+  "bench/cells.py": "bf3982c63cd575ec",
+  "bench/data/water64.txt": "d7f50874bc36d477",
+  "bench/pseudo_mbd.py": "18ecb29fdea9b906",
+  "bench/scaling.py": "cac42b4eccf47acb",
+  "bench/timing.py": "a7436b7dfc1add1f",
   "src/dualectic/__init__.py": "56dd220752988c34",
-  "src/dualectic/calculator.py": "70ba7b5d1bc431fc",
-  "src/dualectic/capture.py": "7a888509755d9703",
-  "src/dualectic/datasets.py": "545c173070347002",
+  "src/dualectic/calculator.py": "33e5af63a7be2415",
+  "src/dualectic/capture.py": "19f7993c5490c5d7",
   "src/dualectic/decomposition/__init__.py": "bd49be55a602c2ee",
-  "src/dualectic/decomposition/angular.py": "d8ee1122bcdfa7dd",
-  "src/dualectic/decomposition/basis.py": "7b506fe20ce60bcc",
-  "src/dualectic/decomposition/coefficients.py": "0b8a07e71fe570fa",
-  "src/dualectic/decomposition/compress.py": "b3af57bb2be66a9e",
+  "src/dualectic/decomposition/angular.py": "332bde001f956dba",
+  "src/dualectic/decomposition/basis.py": "2dc2834e65e53e21",
+  "src/dualectic/decomposition/coefficients.py": "ecebc57930684786",
+  "src/dualectic/decomposition/compress.py": "3205f8359238e2ac",
   "src/dualectic/decomposition/coupling.py": "059d6759830886cd",
   "src/dualectic/decomposition/patterns.py": "8b9e0e5cff4740e2",
   "src/dualectic/decomposition/solid.py": "b07d8e9304000c72",
-  "src/dualectic/kernels/__init__.py": "58c4270006df960b",
-  "src/dualectic/kernels/contraction.py": "2d7dd414d81b2b14",
-  "src/dualectic/kernels/contraction_warp.py": "51268b425bac88ea",
+  "src/dualectic/kernels/__init__.py": "5cd68c7ba6c8e3e3",
+  "src/dualectic/kernels/contraction.py": "ad1607d280c8af4d",
+  "src/dualectic/kernels/contraction_warp.py": "5cf9dd56e301b5e1",
   "src/dualectic/kernels/edges_warp.py": "d9984a4d7808928f",
   "src/dualectic/kernels/gather.py": "479137e74f21977b",
-  "src/dualectic/kernels/gather_warp.py": "ac975d107ebaa5c4",
-  "src/dualectic/kernels/product_warp.py": "008af48674483b85",
+  "src/dualectic/kernels/gather_warp.py": "6bce8aee3b6007fc",
+  "src/dualectic/kernels/pair_warp.py": "ea004f83e39ad1c3",
+  "src/dualectic/kernels/product_warp.py": "138fe14c5fdcf761",
+  "src/dualectic/kernels/rings_warp.py": "37b73dd54041ce00",
   "src/dualectic/kernels/spread.py": "a8726b62526f3839",
   "src/dualectic/kernels/spread_warp.py": "eb589df2012bde42",
   "src/dualectic/longrange/__init__.py": "4f499636fb06172e",
   "src/dualectic/longrange/batch.py": "52f82af1d0929409",
-  "src/dualectic/longrange/contract.py": "1628f37526357542",
+  "src/dualectic/longrange/contract.py": "46c132e7064ee8a5",
   "src/dualectic/longrange/fields.py": "a326a42082fed2ba",
   "src/dualectic/longrange/freespace.py": "bbd1c8d60e3981e6",
-  "src/dualectic/longrange/mesh.py": "511e75de86dc81c8",
+  "src/dualectic/longrange/mesh.py": "31664542ecb3d867",
   "src/dualectic/longrange/meshplan.py": "4068f4fae41b5575",
-  "src/dualectic/longrange/pair.py": "5c39ce694a1c2812",
-  "src/dualectic/longrange/rings.py": "ff0b807647a41e45",
-  "src/dualectic/longrange/spectra.py": "7cd22491e1f0ceba",
-  "src/dualectic/longrange/stack.py": "6a9f2cb4d111de12",
+  "src/dualectic/longrange/pair.py": "c69d285aef32ead6",
+  "src/dualectic/longrange/rings.py": "ecc096a3dbdf0e52",
+  "src/dualectic/longrange/spectra.py": "4511147dff6b9182",
+  "src/dualectic/longrange/stack.py": "1492c91a7dd27648",
   "src/dualectic/memory.py": "fd79dec648508719",
-  "src/dualectic/model.py": "efea3e8c5c09cc10",
+  "src/dualectic/model.py": "1da39fef0fc94107",
   "src/dualectic/reference.py": "62a31487fa47ed88",
   "src/dualectic/shortrange/__init__.py": "9d82d960f1203156",
-  "src/dualectic/shortrange/ace.py": "3fe4ba14dd8f76b0",
+  "src/dualectic/shortrange/ace.py": "d4073c90b16b484d",
   "src/dualectic/shortrange/neighbours.py": "d5807d1c6312bb60",
-  "src/dualectic/systems.py": "36936ee43b17eab1",
-  "src/dualectic/train.py": "d20dd36a705e6eac",
-  "bench/scaling.py": "52f075f9018b94a5",
-  "bench/scaling_points.py": "9de433e9b7716840",
-  "bench/cells.py": "051dea665d615c79",
-  "bench/data/water64.txt": "d7f50874bc36d477"
+  "src/dualectic/systems.py": "278147e970aa8352",
+  "src/dualectic/train/__init__.py": "02c3f43d493a8626",
+  "src/dualectic/train/__main__.py": "9f1991d27faf3278",
+  "src/dualectic/train/batches.py": "454491b98b24f9b3",
+  "src/dualectic/train/cli.py": "a78da5cec7db59ea",
+  "src/dualectic/train/core.py": "86e261256578fab7",
+  "src/dualectic/train/data.py": "fc884164f403a2f6",
+  "src/dualectic/train/errors.py": "6b87779e706c6a9a",
+  "src/dualectic/train/loop.py": "6e1d8ef2bf7e12d9",
+  "src/dualectic/train/models.py": "edf6420cbe1478b7",
+  "src/dualectic/train/pool.py": "dddb894ba79a0dc0"
  },
  "records": [
   {
@@ -263,571 +270,6 @@
    }
   },
   {
-   "kind": "model",
-   "system": "water",
-   "m": 1,
-   "n_atoms": 192,
-   "setting": {
-    "n_max": 4,
-    "l_max": 4,
-    "rank": 16,
-    "dtype": "float64",
-    "q": 1.25,
-    "n_s": 13,
-    "p_h": 3,
-    "assigned": true
-   },
-   "device": "cuda",
-   "periodic": [
-    true,
-    true,
-    true
-   ],
-   "parameters": {
-    "eta_per_angstrom": 0.4,
-    "omega0_ev": 11.700895990477914,
-    "alpha_bohr3": {
-     "H": 4.5,
-     "C": 8.6,
-     "O": 5.3
-    }
-   },
-   "budget": 900.0,
-   "reference": {
-    "kind": "direct",
-    "key": "water_m1_g16_ec56e78d9e0095e7",
-    "tile": 1,
-    "grid": 16,
-    "energy": -2.837691355814968,
-    "rings": [
-     -3.005382748905217,
-     0.2440271629369577,
-     -0.09270740075519045
-    ],
-    "rms_force": 0.0004580025304679651
-   },
-   "status": "ok",
-   "wall": 5.169073011027649,
-   "seconds": 0.008082742104306817,
-   "median": 0.00814628996886313,
-   "peak_memory": 79906304,
-   "max_rss": 1411874816,
-   "model": {
-    "energy": -2.853864765290541,
-    "rings": [
-     -3.0053827525693175,
-     0.2440096574142527,
-     -0.09249167013547552
-    ]
-   },
-   "errors": {
-    "energy": {
-     "percent": -0.5699495627820972,
-     "mev_per_atom": -0.08423650768527487
-    },
-    "truncation": {
-     "percent": -0.5769348690770331,
-     "mev_per_atom": -0.08526891098167381
-    },
-    "decomposition": {
-     "percent": 0.00698530629493595,
-     "mev_per_atom": 0.001032403296398939
-    },
-    "truncation_orders": {},
-    "truncation_rest": {
-     "percent": -0.5769348690770331,
-     "mev_per_atom": -0.08526891098167381
-    },
-    "orders": {
-     "2": {
-      "percent": -1.2191793474022703e-07,
-      "mev_per_atom": -1.9083857179709913e-08
-     },
-     "3": {
-      "percent": -0.007173595961329024,
-      "mev_per_atom": -9.117459742183018e-05
-     },
-     "4": {
-      "percent": 0.2327005373439415,
-      "mev_per_atom": 0.0011235969776819243
-     }
-    },
-    "forces": 1.326608359112368,
-    "forces_truncation": 1.3477684365139384,
-    "forces_decomposition": 0.5559935996291907
-   },
-   "environment": {
-    "modified": true,
-    "torch": "2.14.1",
-    "cuda": "13.2",
-    "device": "NVIDIA H100 80GB HBM3",
-    "machine": "x86_64",
-    "threads": 1,
-    "load": 2.7705078125,
-    "date": "2026-12-16 02:00"
-   },
-   "repeats": 3,
-   "warmup": 1,
-   "spectral_interval": [
-    -0.5978090958010932,
-    0.3025775426678647
-   ],
-   "last_change": 5.34351822049454e-08,
-   "converged": true
-  },
-  {
-   "kind": "model",
-   "system": "water",
-   "m": 1,
-   "n_atoms": 192,
-   "setting": {
-    "n_max": 4,
-    "l_max": 5,
-    "rank": 16,
-    "dtype": "float64",
-    "q": 1.25,
-    "n_s": 13,
-    "p_h": 3,
-    "assigned": true
-   },
-   "device": "cuda",
-   "periodic": [
-    true,
-    true,
-    true
-   ],
-   "parameters": {
-    "eta_per_angstrom": 0.4,
-    "omega0_ev": 11.700895990477914,
-    "alpha_bohr3": {
-     "H": 4.5,
-     "C": 8.6,
-     "O": 5.3
-    }
-   },
-   "budget": 900.0,
-   "reference": {
-    "kind": "direct",
-    "key": "water_m1_g16_ec56e78d9e0095e7",
-    "tile": 1,
-    "grid": 16,
-    "energy": -2.837691355814968,
-    "rings": [
-     -3.005382748905217,
-     0.2440271629369577,
-     -0.09270740075519045
-    ],
-    "rms_force": 0.0004580025304679651
-   },
-   "status": "ok",
-   "wall": 4.7917852299287915,
-   "seconds": 0.008111004019156098,
-   "median": 0.008275030879303813,
-   "peak_memory": 81232896,
-   "max_rss": 1412362240,
-   "model": {
-    "energy": -2.854054291116397,
-    "rings": [
-     -3.0053827525693175,
-     0.24405327685662315,
-     -0.09272481540370221
-    ]
-   },
-   "errors": {
-    "energy": {
-     "percent": -0.5766284366302903,
-     "mev_per_atom": -0.085223621361608
-    },
-    "truncation": {
-     "percent": -0.5769348690770331,
-     "mev_per_atom": -0.08526891098167381
-    },
-    "decomposition": {
-     "percent": 0.0003064324467428229,
-     "mev_per_atom": 4.528962006579892e-05
-    },
-    "truncation_orders": {},
-    "truncation_rest": {
-     "percent": -0.5769348690770331,
-     "mev_per_atom": -0.08526891098167381
-    },
-    "orders": {
-     "2": {
-      "percent": -1.2191793474022703e-07,
-      "mev_per_atom": -1.9083857179709913e-08
-     },
-     "3": {
-      "percent": 0.01070123479335597,
-      "mev_per_atom": 0.0001360099982575478
-     },
-     "4": {
-      "percent": -0.01878452892639258,
-      "mev_per_atom": -9.070129433211167e-05
-     }
-    },
-    "forces": 1.5357621312867327,
-    "forces_truncation": 1.3477684365139384,
-    "forces_decomposition": 0.6244871498268325
-   },
-   "environment": {
-    "modified": true,
-    "torch": "2.14.1",
-    "cuda": "13.2",
-    "device": "NVIDIA H100 80GB HBM3",
-    "machine": "x86_64",
-    "threads": 1,
-    "load": 2.7890625,
-    "date": "2026-12-16 02:00"
-   },
-   "repeats": 3,
-   "warmup": 1,
-   "spectral_interval": [
-    -0.5978090958010932,
-    0.3025775426678647
-   ],
-   "last_change": 5.34351822049454e-08,
-   "converged": true
-  },
-  {
-   "kind": "model",
-   "system": "water",
-   "m": 1,
-   "n_atoms": 192,
-   "setting": {
-    "n_max": 4,
-    "l_max": 6,
-    "rank": 16,
-    "dtype": "float64",
-    "q": 1.25,
-    "n_s": 13,
-    "p_h": 3,
-    "assigned": true
-   },
-   "device": "cuda",
-   "periodic": [
-    true,
-    true,
-    true
-   ],
-   "parameters": {
-    "eta_per_angstrom": 0.4,
-    "omega0_ev": 11.700895990477914,
-    "alpha_bohr3": {
-     "H": 4.5,
-     "C": 8.6,
-     "O": 5.3
-    }
-   },
-   "budget": 900.0,
-   "reference": {
-    "kind": "direct",
-    "key": "water_m1_g16_ec56e78d9e0095e7",
-    "tile": 1,
-    "grid": 16,
-    "energy": -2.837691355814968,
-    "rings": [
-     -3.005382748905217,
-     0.2440271629369577,
-     -0.09270740075519045
-    ],
-    "rms_force": 0.0004580025304679651
-   },
-   "status": "ok",
-   "wall": 5.248803877970204,
-   "seconds": 0.00921635003760457,
-   "median": 0.009344804100692272,
-   "peak_memory": 84185600,
-   "max_rss": 1436717056,
-   "model": {
-    "energy": -2.8540987715812776,
-    "rings": [
-     -3.0053827525693175,
-     0.2440923834912653,
-     -0.09280840250322496
-    ]
-   },
-   "errors": {
-    "energy": {
-     "percent": -0.5781959243977515,
-     "mev_per_atom": -0.08545529044952833
-    },
-    "truncation": {
-     "percent": -0.5769348690770331,
-     "mev_per_atom": -0.08526891098167381
-    },
-    "decomposition": {
-     "percent": -0.0012610553207183558,
-     "mev_per_atom": -0.00018637946785452866
-    },
-    "truncation_orders": {},
-    "truncation_rest": {
-     "percent": -0.5769348690770331,
-     "mev_per_atom": -0.08526891098167381
-    },
-    "orders": {
-     "2": {
-      "percent": -1.2191793474022703e-07,
-      "mev_per_atom": -1.9083857179709913e-08
-     },
-     "3": {
-      "percent": 0.026726760055172098,
-      "mev_per_atom": 0.00033969038701877366
-     },
-     "4": {
-      "percent": -0.10894680167037026,
-      "mev_per_atom": -0.0005260507710130868
-     }
-    },
-    "forces": 1.49748563768502,
-    "forces_truncation": 1.3477684365139384,
-    "forces_decomposition": 0.5058865895817881
-   },
-   "environment": {
-    "modified": true,
-    "torch": "2.14.1",
-    "cuda": "13.2",
-    "device": "NVIDIA H100 80GB HBM3",
-    "machine": "x86_64",
-    "threads": 1,
-    "load": 2.80615234375,
-    "date": "2026-12-16 02:00"
-   },
-   "repeats": 3,
-   "warmup": 1,
-   "spectral_interval": [
-    -0.5978090958010932,
-    0.3025775426678647
-   ],
-   "last_change": 5.34351822049454e-08,
-   "converged": true
-  },
-  {
-   "kind": "model",
-   "system": "water",
-   "m": 1,
-   "n_atoms": 192,
-   "setting": {
-    "n_max": 4,
-    "l_max": 7,
-    "rank": 16,
-    "dtype": "float64",
-    "q": 1.25,
-    "n_s": 13,
-    "p_h": 3,
-    "assigned": true
-   },
-   "device": "cuda",
-   "periodic": [
-    true,
-    true,
-    true
-   ],
-   "parameters": {
-    "eta_per_angstrom": 0.4,
-    "omega0_ev": 11.700895990477914,
-    "alpha_bohr3": {
-     "H": 4.5,
-     "C": 8.6,
-     "O": 5.3
-    }
-   },
-   "budget": 900.0,
-   "reference": {
-    "kind": "direct",
-    "key": "water_m1_g16_ec56e78d9e0095e7",
-    "tile": 1,
-    "grid": 16,
-    "energy": -2.837691355814968,
-    "rings": [
-     -3.005382748905217,
-     0.2440271629369577,
-     -0.09270740075519045
-    ],
-    "rms_force": 0.0004580025304679651
-   },
-   "status": "ok",
-   "wall": 4.643456980120391,
-   "seconds": 0.011154745006933808,
-   "median": 0.011284756939858198,
-   "peak_memory": 143951360,
-   "max_rss": 1430618112,
-   "model": {
-    "energy": -2.854103839081798,
-    "rings": [
-     -3.0053827525693175,
-     0.2441037976298241,
-     -0.09282488414230457
-    ]
-   },
-   "errors": {
-    "energy": {
-     "percent": -0.5783745026814734,
-     "mev_per_atom": -0.08548168368140614
-    },
-    "truncation": {
-     "percent": -0.5769348690770331,
-     "mev_per_atom": -0.08526891098167381
-    },
-    "decomposition": {
-     "percent": -0.0014396336044402588,
-     "mev_per_atom": -0.00021277269973233684
-    },
-    "truncation_orders": {},
-    "truncation_rest": {
-     "percent": -0.5769348690770331,
-     "mev_per_atom": -0.08526891098167381
-    },
-    "orders": {
-     "2": {
-      "percent": -1.2191793474022703e-07,
-      "mev_per_atom": -1.9083857179709913e-08
-     },
-     "3": {
-      "percent": 0.03140416498887591,
-      "mev_per_atom": 0.00039913902534580853
-     },
-     "4": {
-      "percent": -0.12672492827660525,
-      "mev_per_atom": -0.0006118926412193755
-     }
-    },
-    "forces": 1.4269621381199804,
-    "forces_truncation": 1.3477684365139384,
-    "forces_decomposition": 0.33538489042244296
-   },
-   "environment": {
-    "modified": true,
-    "torch": "2.14.1",
-    "cuda": "13.2",
-    "device": "NVIDIA H100 80GB HBM3",
-    "machine": "x86_64",
-    "threads": 1,
-    "load": 2.90185546875,
-    "date": "2026-12-16 02:01"
-   },
-   "repeats": 3,
-   "warmup": 1,
-   "spectral_interval": [
-    -0.5978090958010932,
-    0.3025775426678647
-   ],
-   "last_change": 5.34351822049454e-08,
-   "converged": true
-  },
-  {
-   "kind": "model",
-   "system": "water",
-   "m": 1,
-   "n_atoms": 192,
-   "setting": {
-    "n_max": 4,
-    "l_max": 8,
-    "rank": 16,
-    "dtype": "float64",
-    "q": 1.25,
-    "n_s": 13,
-    "p_h": 3,
-    "assigned": true
-   },
-   "device": "cuda",
-   "periodic": [
-    true,
-    true,
-    true
-   ],
-   "parameters": {
-    "eta_per_angstrom": 0.4,
-    "omega0_ev": 11.700895990477914,
-    "alpha_bohr3": {
-     "H": 4.5,
-     "C": 8.6,
-     "O": 5.3
-    }
-   },
-   "budget": 900.0,
-   "reference": {
-    "kind": "direct",
-    "key": "water_m1_g16_ec56e78d9e0095e7",
-    "tile": 1,
-    "grid": 16,
-    "energy": -2.837691355814968,
-    "rings": [
-     -3.005382748905217,
-     0.2440271629369577,
-     -0.09270740075519045
-    ],
-    "rms_force": 0.0004580025304679651
-   },
-   "status": "ok",
-   "wall": 4.9660912598483264,
-   "seconds": 0.0144719909876585,
-   "median": 0.014665306080132723,
-   "peak_memory": 151401984,
-   "max_rss": 1428750336,
-   "model": {
-    "energy": -2.85410387554819,
-    "rings": [
-     -3.0053827525693175,
-     0.24409799942592408,
-     -0.09281912240479628
-    ]
-   },
-   "errors": {
-    "energy": {
-     "percent": -0.5783757877539887,
-     "mev_per_atom": -0.0854818736105295
-    },
-    "truncation": {
-     "percent": -0.5769348690770331,
-     "mev_per_atom": -0.08526891098167381
-    },
-    "decomposition": {
-     "percent": -0.0014409186769556105,
-     "mev_per_atom": -0.00021296262885569148
-    },
-    "truncation_orders": {},
-    "truncation_rest": {
-     "percent": -0.5769348690770331,
-     "mev_per_atom": -0.08526891098167381
-    },
-    "orders": {
-     "2": {
-      "percent": -1.2191793474022703e-07,
-      "mev_per_atom": -1.9083857179709913e-08
-     },
-     "3": {
-      "percent": 0.029028116425172692,
-      "mev_per_atom": 0.0003689400466999268
-     },
-     "4": {
-      "percent": -0.12050995788443732,
-      "mev_per_atom": -0.0005818835916970652
-     }
-    },
-    "forces": 1.3832030371431738,
-    "forces_truncation": 1.3477684365139384,
-    "forces_decomposition": 0.19634649468147486
-   },
-   "environment": {
-    "modified": true,
-    "torch": "2.14.1",
-    "cuda": "13.2",
-    "device": "NVIDIA H100 80GB HBM3",
-    "machine": "x86_64",
-    "threads": 1,
-    "load": 2.91015625,
-    "date": "2026-12-16 02:01"
-   },
-   "repeats": 3,
-   "warmup": 1,
-   "spectral_interval": [
-    -0.5978090958010932,
-    0.3025775426678647
-   ],
-   "last_change": 5.34351822049454e-08,
-   "converged": true
-  },
-  {
    "kind": "reference",
    "system": "water",
    "m": 2,
@@ -890,19 +332,86 @@
    }
   },
   {
+   "kind": "reference",
+   "system": "water",
+   "m": 4,
+   "n_atoms": 12288,
+   "grid": 4,
+   "unit_grid": 16,
+   "device": "cuda",
+   "key": "water_m4_g4_d4edb4ed3dca927d",
+   "parameters": {
+    "eta_per_angstrom": 0.4,
+    "omega0_ev": 11.700895990477914,
+    "alpha_bohr3": {
+     "H": 4.5,
+     "C": 8.6,
+     "O": 5.3
+    }
+   },
+   "budget": 3600.0,
+   "memory": 85017493504,
+   "status": "over memory",
+   "error": "predicted 6.96e+11 B of 8.5e+10",
+   "predicted": true,
+   "predicted_bytes": 695784701952
+  },
+  {
+   "kind": "reference",
+   "system": "water",
+   "m": 8,
+   "n_atoms": 98304,
+   "grid": 2,
+   "unit_grid": 16,
+   "device": "cuda",
+   "key": "water_m8_g2_e6cf4dd7ad98747b",
+   "parameters": {
+    "eta_per_angstrom": 0.4,
+    "omega0_ev": 11.700895990477914,
+    "alpha_bohr3": {
+     "H": 4.5,
+     "C": 8.6,
+     "O": 5.3
+    }
+   },
+   "budget": 3600.0,
+   "memory": 85017493504,
+   "status": "skipped",
+   "error": "a smaller size did not finish"
+  },
+  {
+   "kind": "reference",
+   "system": "water",
+   "m": 16,
+   "n_atoms": 786432,
+   "grid": 1,
+   "unit_grid": 16,
+   "device": "cuda",
+   "key": "water_m16_g1_f35db1f37665d992",
+   "parameters": {
+    "eta_per_angstrom": 0.4,
+    "omega0_ev": 11.700895990477914,
+    "alpha_bohr3": {
+     "H": 4.5,
+     "C": 8.6,
+     "O": 5.3
+    }
+   },
+   "budget": 3600.0,
+   "memory": 85017493504,
+   "status": "skipped",
+   "error": "a smaller size did not finish"
+  },
+  {
    "kind": "model",
    "system": "water",
-   "m": 2,
-   "n_atoms": 1536,
+   "m": 1,
+   "n_atoms": 192,
    "setting": {
     "n_max": 4,
     "l_max": 4,
     "rank": 16,
-    "dtype": "float64",
-    "q": 1.25,
-    "n_s": 13,
-    "p_h": 3,
-    "assigned": true
+    "dtype": "float64"
    },
    "device": "cuda",
    "periodic": [
@@ -921,86 +430,595 @@
    },
    "budget": 900.0,
    "reference": {
-    "kind": "tiled",
+    "kind": "direct",
     "key": "water_m1_g16_ec56e78d9e0095e7",
-    "tile": 2,
+    "tile": 1,
     "grid": 16,
-    "energy": -22.701530846519745,
+    "energy": -2.837691355814968,
     "rings": [
-     -24.043061991241736,
-     1.9522173034956616,
-     -0.7416592060415236
+     -3.005382748905217,
+     0.2440271629369577,
+     -0.09270740075519045
     ],
     "rms_force": 0.0004580025304679651
    },
    "status": "ok",
-   "wall": 4.483879305887967,
-   "seconds": 0.008835854940116405,
-   "median": 0.008855184074491262,
-   "peak_memory": 159221248,
-   "max_rss": 1431453696,
+   "wall": 6.137294120620936,
+   "seconds": 0.00807085121050477,
+   "median": 0.009411831852048635,
+   "peak_memory": 77131264,
+   "max_rss": 1382313984,
    "model": {
-    "energy": -22.83091812234589,
+    "energy": -2.853864765290542,
     "rings": [
-     -24.04306202055455,
-     1.952077259299176,
-     -0.7399333610905132
+     -3.0053827525693184,
+     0.24400965741425265,
+     -0.09249167013547552
     ]
    },
    "errors": {
     "energy": {
-     "percent": -0.569949562877075,
-     "mev_per_atom": -0.08423650769931225
+     "percent": -0.5699495627821285,
+     "mev_per_atom": -0.0842365076852795
     },
     "truncation": {
      "percent": -0.5769348690770331,
      "mev_per_atom": -0.08526891098167381
     },
     "decomposition": {
-     "percent": 0.006985306199958129,
-     "mev_per_atom": 0.0010324032823615565
-    },
-    "truncation_orders": {},
-    "truncation_rest": {
-     "percent": -0.5769348690770331,
-     "mev_per_atom": -0.08526891098167381
+     "percent": 0.006985306294904651,
+     "mev_per_atom": 0.001032403296394313
     },
     "orders": {
      "2": {
-      "percent": -1.2191797906961004e-07,
-      "mev_per_atom": -1.9083864118603817e-08
+      "percent": -1.2191796429314902e-07,
+      "mev_per_atom": -1.9083861805639184e-08
      },
      "3": {
-      "percent": -0.007173596721781265,
-      "mev_per_atom": -9.117460708698659e-05
+      "percent": -0.007173595961351772,
+      "mev_per_atom": -9.11745974221193e-05
      },
      "4": {
-      "percent": 0.23270053643933766,
-      "mev_per_atom": 0.0011235969733140352
+      "percent": 0.2327005373439415,
+      "mev_per_atom": 0.0011235969776819243
      }
     },
-    "forces": 1.326608363580396,
+    "forces": 1.3266083591124043,
     "forces_truncation": 1.3477684365139384,
-    "forces_decomposition": 0.5559936113793716
+    "forces_decomposition": 0.555993599629187
    },
    "environment": {
-    "modified": true,
+    "commit": "8575bef",
+    "modified": false,
     "torch": "2.14.1",
     "cuda": "13.2",
     "device": "NVIDIA H100 80GB HBM3",
     "machine": "x86_64",
     "threads": 1,
-    "load": 2.91748046875,
-    "date": "2026-12-16 02:01"
+    "load": 3.95751953125,
+    "date": "2026-12-18 18:55"
    },
    "repeats": 3,
    "warmup": 1,
    "spectral_interval": [
     -0.5978090958010932,
     0.3025775426678647
+   ]
+  },
+  {
+   "kind": "model",
+   "system": "water",
+   "m": 1,
+   "n_atoms": 192,
+   "setting": {
+    "n_max": 4,
+    "l_max": 5,
+    "rank": 16,
+    "dtype": "float64"
+   },
+   "device": "cuda",
+   "periodic": [
+    true,
+    true,
+    true
    ],
-   "last_change": 5.34351822049454e-08,
-   "converged": true
+   "parameters": {
+    "eta_per_angstrom": 0.4,
+    "omega0_ev": 11.700895990477914,
+    "alpha_bohr3": {
+     "H": 4.5,
+     "C": 8.6,
+     "O": 5.3
+    }
+   },
+   "budget": 900.0,
+   "reference": {
+    "kind": "direct",
+    "key": "water_m1_g16_ec56e78d9e0095e7",
+    "tile": 1,
+    "grid": 16,
+    "energy": -2.837691355814968,
+    "rings": [
+     -3.005382748905217,
+     0.2440271629369577,
+     -0.09270740075519045
+    ],
+    "rms_force": 0.0004580025304679651
+   },
+   "status": "ok",
+   "wall": 5.833703306969255,
+   "seconds": 0.008339446038007736,
+   "median": 0.00840831408277154,
+   "peak_memory": 79303168,
+   "max_rss": 1384108032,
+   "model": {
+    "energy": -2.8540542911163977,
+    "rings": [
+     -3.0053827525693184,
+     0.24405327685662315,
+     -0.09272481540370223
+    ]
+   },
+   "errors": {
+    "energy": {
+     "percent": -0.5766284366303216,
+     "mev_per_atom": -0.08522362136161264
+    },
+    "truncation": {
+     "percent": -0.5769348690770331,
+     "mev_per_atom": -0.08526891098167381
+    },
+    "decomposition": {
+     "percent": 0.0003064324467115236,
+     "mev_per_atom": 4.5289620061172986e-05
+    },
+    "orders": {
+     "2": {
+      "percent": -1.2191796429314902e-07,
+      "mev_per_atom": -1.9083861805639184e-08
+     },
+     "3": {
+      "percent": 0.01070123479335597,
+      "mev_per_atom": 0.0001360099982575478
+     },
+     "4": {
+      "percent": -0.018784528926407546,
+      "mev_per_atom": -9.070129433218395e-05
+     }
+    },
+    "forces": 1.5357621312867304,
+    "forces_truncation": 1.3477684365139384,
+    "forces_decomposition": 0.624487149826829
+   },
+   "environment": {
+    "commit": "8575bef",
+    "modified": true,
+    "torch": "2.14.1",
+    "cuda": "13.2",
+    "device": "NVIDIA H100 80GB HBM3",
+    "machine": "x86_64",
+    "threads": 1,
+    "load": 3.9609375,
+    "date": "2026-12-18 18:55"
+   },
+   "repeats": 3,
+   "warmup": 1,
+   "spectral_interval": [
+    -0.5978090958010932,
+    0.3025775426678647
+   ]
+  },
+  {
+   "kind": "model",
+   "system": "water",
+   "m": 1,
+   "n_atoms": 192,
+   "setting": {
+    "n_max": 4,
+    "l_max": 6,
+    "rank": 16,
+    "dtype": "float64"
+   },
+   "device": "cuda",
+   "periodic": [
+    true,
+    true,
+    true
+   ],
+   "parameters": {
+    "eta_per_angstrom": 0.4,
+    "omega0_ev": 11.700895990477914,
+    "alpha_bohr3": {
+     "H": 4.5,
+     "C": 8.6,
+     "O": 5.3
+    }
+   },
+   "budget": 900.0,
+   "reference": {
+    "kind": "direct",
+    "key": "water_m1_g16_ec56e78d9e0095e7",
+    "tile": 1,
+    "grid": 16,
+    "energy": -2.837691355814968,
+    "rings": [
+     -3.005382748905217,
+     0.2440271629369577,
+     -0.09270740075519045
+    ],
+    "rms_force": 0.0004580025304679651
+   },
+   "status": "ok",
+   "wall": 6.440119118895382,
+   "seconds": 0.008639199193567038,
+   "median": 0.008649555034935474,
+   "peak_memory": 83506688,
+   "max_rss": 1414393856,
+   "model": {
+    "energy": -2.854098771581278,
+    "rings": [
+     -3.0053827525693184,
+     0.2440923834912653,
+     -0.09280840250322499
+    ]
+   },
+   "errors": {
+    "energy": {
+     "percent": -0.5781959243977671,
+     "mev_per_atom": -0.08545529044953065
+    },
+    "truncation": {
+     "percent": -0.5769348690770331,
+     "mev_per_atom": -0.08526891098167381
+    },
+    "decomposition": {
+     "percent": -0.0012610553207340054,
+     "mev_per_atom": -0.00018637946785684165
+    },
+    "orders": {
+     "2": {
+      "percent": -1.2191796429314902e-07,
+      "mev_per_atom": -1.9083861805639184e-08
+     },
+     "3": {
+      "percent": 0.026726760055172098,
+      "mev_per_atom": 0.00033969038701877366
+     },
+     "4": {
+      "percent": -0.10894680167040019,
+      "mev_per_atom": -0.0005260507710132314
+     }
+    },
+    "forces": 1.4974856376850507,
+    "forces_truncation": 1.3477684365139384,
+    "forces_decomposition": 0.5058865895817748
+   },
+   "environment": {
+    "commit": "8575bef",
+    "modified": true,
+    "torch": "2.14.1",
+    "cuda": "13.2",
+    "device": "NVIDIA H100 80GB HBM3",
+    "machine": "x86_64",
+    "threads": 1,
+    "load": 4.04443359375,
+    "date": "2026-12-18 18:55"
+   },
+   "repeats": 3,
+   "warmup": 1,
+   "spectral_interval": [
+    -0.5978090958010932,
+    0.3025775426678647
+   ]
+  },
+  {
+   "kind": "model",
+   "system": "water",
+   "m": 1,
+   "n_atoms": 192,
+   "setting": {
+    "n_max": 4,
+    "l_max": 7,
+    "rank": 16,
+    "dtype": "float64"
+   },
+   "device": "cuda",
+   "periodic": [
+    true,
+    true,
+    true
+   ],
+   "parameters": {
+    "eta_per_angstrom": 0.4,
+    "omega0_ev": 11.700895990477914,
+    "alpha_bohr3": {
+     "H": 4.5,
+     "C": 8.6,
+     "O": 5.3
+    }
+   },
+   "budget": 900.0,
+   "reference": {
+    "kind": "direct",
+    "key": "water_m1_g16_ec56e78d9e0095e7",
+    "tile": 1,
+    "grid": 16,
+    "energy": -2.837691355814968,
+    "rings": [
+     -3.005382748905217,
+     0.2440271629369577,
+     -0.09270740075519045
+    ],
+    "rms_force": 0.0004580025304679651
+   },
+   "status": "ok",
+   "wall": 5.332777409348637,
+   "seconds": 0.011245532892644405,
+   "median": 0.011319163255393505,
+   "peak_memory": 141958144,
+   "max_rss": 1402601472,
+   "model": {
+    "energy": -2.854103839081799,
+    "rings": [
+     -3.0053827525693184,
+     0.2441037976298241,
+     -0.09282488414230457
+    ]
+   },
+   "errors": {
+    "energy": {
+     "percent": -0.5783745026815047,
+     "mev_per_atom": -0.08548168368141078
+    },
+    "truncation": {
+     "percent": -0.5769348690770331,
+     "mev_per_atom": -0.08526891098167381
+    },
+    "decomposition": {
+     "percent": -0.0014396336044715582,
+     "mev_per_atom": -0.00021277269973696278
+    },
+    "orders": {
+     "2": {
+      "percent": -1.2191796429314902e-07,
+      "mev_per_atom": -1.9083861805639184e-08
+     },
+     "3": {
+      "percent": 0.03140416498887591,
+      "mev_per_atom": 0.00039913902534580853
+     },
+     "4": {
+      "percent": -0.12672492827660525,
+      "mev_per_atom": -0.0006118926412193755
+     }
+    },
+    "forces": 1.426962138119973,
+    "forces_truncation": 1.3477684365139384,
+    "forces_decomposition": 0.33538489042242214
+   },
+   "environment": {
+    "commit": "8575bef",
+    "modified": true,
+    "torch": "2.14.1",
+    "cuda": "13.2",
+    "device": "NVIDIA H100 80GB HBM3",
+    "machine": "x86_64",
+    "threads": 1,
+    "load": 4.04052734375,
+    "date": "2026-12-18 18:55"
+   },
+   "repeats": 3,
+   "warmup": 1,
+   "spectral_interval": [
+    -0.5978090958010932,
+    0.3025775426678647
+   ]
+  },
+  {
+   "kind": "model",
+   "system": "water",
+   "m": 1,
+   "n_atoms": 192,
+   "setting": {
+    "n_max": 4,
+    "l_max": 8,
+    "rank": 16,
+    "dtype": "float64"
+   },
+   "device": "cuda",
+   "periodic": [
+    true,
+    true,
+    true
+   ],
+   "parameters": {
+    "eta_per_angstrom": 0.4,
+    "omega0_ev": 11.700895990477914,
+    "alpha_bohr3": {
+     "H": 4.5,
+     "C": 8.6,
+     "O": 5.3
+    }
+   },
+   "budget": 900.0,
+   "reference": {
+    "kind": "direct",
+    "key": "water_m1_g16_ec56e78d9e0095e7",
+    "tile": 1,
+    "grid": 16,
+    "energy": -2.837691355814968,
+    "rings": [
+     -3.005382748905217,
+     0.2440271629369577,
+     -0.09270740075519045
+    ],
+    "rms_force": 0.0004580025304679651
+   },
+   "status": "ok",
+   "wall": 5.755517432000488,
+   "seconds": 0.014712136704474688,
+   "median": 0.014970371965318918,
+   "peak_memory": 152194560,
+   "max_rss": 1410707456,
+   "model": {
+    "energy": -2.8541038755481907,
+    "rings": [
+     -3.0053827525693184,
+     0.24409799942592408,
+     -0.09281912240479628
+    ]
+   },
+   "errors": {
+    "energy": {
+     "percent": -0.57837578775402,
+     "mev_per_atom": -0.08548187361053412
+    },
+    "truncation": {
+     "percent": -0.5769348690770331,
+     "mev_per_atom": -0.08526891098167381
+    },
+    "decomposition": {
+     "percent": -0.0014409186769869097,
+     "mev_per_atom": -0.0002129626288603174
+    },
+    "orders": {
+     "2": {
+      "percent": -1.2191796429314902e-07,
+      "mev_per_atom": -1.9083861805639184e-08
+     },
+     "3": {
+      "percent": 0.029028116425172692,
+      "mev_per_atom": 0.0003689400466999268
+     },
+     "4": {
+      "percent": -0.12050995788443732,
+      "mev_per_atom": -0.0005818835916970652
+     }
+    },
+    "forces": 1.3832030371431976,
+    "forces_truncation": 1.3477684365139384,
+    "forces_decomposition": 0.196346494681479
+   },
+   "environment": {
+    "commit": "8575bef",
+    "modified": true,
+    "torch": "2.14.1",
+    "cuda": "13.2",
+    "device": "NVIDIA H100 80GB HBM3",
+    "machine": "x86_64",
+    "threads": 1,
+    "load": 4.037109375,
+    "date": "2026-12-18 18:55"
+   },
+   "repeats": 3,
+   "warmup": 1,
+   "spectral_interval": [
+    -0.5978090958010932,
+    0.3025775426678647
+   ]
+  },
+  {
+   "kind": "model",
+   "system": "water",
+   "m": 2,
+   "n_atoms": 1536,
+   "setting": {
+    "n_max": 4,
+    "l_max": 4,
+    "rank": 16,
+    "dtype": "float64"
+   },
+   "device": "cuda",
+   "periodic": [
+    true,
+    true,
+    true
+   ],
+   "parameters": {
+    "eta_per_angstrom": 0.4,
+    "omega0_ev": 11.700895990477914,
+    "alpha_bohr3": {
+     "H": 4.5,
+     "C": 8.6,
+     "O": 5.3
+    }
+   },
+   "budget": 900.0,
+   "reference": {
+    "kind": "direct",
+    "key": "water_m2_g8_1c125a6dd67665ba",
+    "tile": 1,
+    "grid": 8,
+    "energy": -22.70153084654521,
+    "rings": [
+     -24.04306199124172,
+     1.9522173034956618,
+     -0.7416592060415237
+    ],
+    "rms_force": 0.0004580025304679653
+   },
+   "status": "ok",
+   "wall": 5.294014665763825,
+   "seconds": 0.008345765061676502,
+   "median": 0.008391663897782564,
+   "peak_memory": 137131008,
+   "max_rss": 1406222336,
+   "model": {
+    "energy": -22.83091812234589,
+    "rings": [
+     -24.043062020554547,
+     1.952077259299176,
+     -0.7399333610905132
+    ]
+   },
+   "errors": {
+    "energy": {
+     "percent": -0.5699495627642588,
+     "mev_per_atom": -0.08423650768273293
+    },
+    "truncation": {
+     "percent": -0.5769348689641465,
+     "mev_per_atom": -0.08526891096508522
+    },
+    "decomposition": {
+     "percent": 0.006985306199887695,
+     "mev_per_atom": 0.0010324032823523048
+    },
+    "orders": {
+     "2": {
+      "percent": -1.2191802339899312e-07,
+      "mev_per_atom": -1.908387105749772e-08
+     },
+     "3": {
+      "percent": -0.007173596721792639,
+      "mev_per_atom": -9.117460708713114e-05
+     },
+     "4": {
+      "percent": 0.2327005364393526,
+      "mev_per_atom": 0.0011235969733141074
+     }
+    },
+    "forces": 1.3266083635803811,
+    "forces_truncation": 1.3477684365139355,
+    "forces_decomposition": 0.5559936113793341
+   },
+   "environment": {
+    "commit": "8575bef",
+    "modified": true,
+    "torch": "2.14.1",
+    "cuda": "13.2",
+    "device": "NVIDIA H100 80GB HBM3",
+    "machine": "x86_64",
+    "threads": 1,
+    "load": 4.1943359375,
+    "date": "2026-12-18 18:55"
+   },
+   "repeats": 3,
+   "warmup": 1,
+   "spectral_interval": [
+    -0.5978090958010931,
+    0.30257754266786496
+   ]
   },
   {
    "kind": "model",
@@ -1011,11 +1029,7 @@
     "n_max": 4,
     "l_max": 5,
     "rank": 16,
-    "dtype": "float64",
-    "q": 1.25,
-    "n_s": 13,
-    "p_h": 3,
-    "assigned": true
+    "dtype": "float64"
    },
    "device": "cuda",
    "periodic": [
@@ -1034,86 +1048,80 @@
    },
    "budget": 900.0,
    "reference": {
-    "kind": "tiled",
-    "key": "water_m1_g16_ec56e78d9e0095e7",
-    "tile": 2,
-    "grid": 16,
-    "energy": -22.701530846519745,
+    "kind": "direct",
+    "key": "water_m2_g8_1c125a6dd67665ba",
+    "tile": 1,
+    "grid": 8,
+    "energy": -22.70153084654521,
     "rings": [
-     -24.043061991241736,
-     1.9522173034956616,
-     -0.7416592060415236
+     -24.04306199124172,
+     1.9522173034956618,
+     -0.7416592060415237
     ],
-    "rms_force": 0.0004580025304679651
+    "rms_force": 0.0004580025304679653
    },
    "status": "ok",
-   "wall": 4.692189167952165,
-   "seconds": 0.010979468002915382,
-   "median": 0.011213521007448435,
-   "peak_memory": 165571072,
-   "max_rss": 1442500608,
+   "wall": 5.647695057094097,
+   "seconds": 0.009304699022322893,
+   "median": 0.009643816854804754,
+   "peak_memory": 436104704,
+   "max_rss": 1417879552,
    "model": {
-    "energy": -22.832434328939495,
+    "energy": -22.83243432893949,
     "rings": [
-     -24.04306202055455,
+     -24.043062020554547,
      1.952426214849634,
      -0.7417985232345763
     ]
    },
    "errors": {
     "energy": {
-     "percent": -0.5766284366669417,
-     "mev_per_atom": -0.08522362136702498
+     "percent": -0.5766284365541025,
+     "mev_per_atom": -0.08522362135044333
     },
     "truncation": {
-     "percent": -0.5769348690770331,
-     "mev_per_atom": -0.08526891098167381
+     "percent": -0.5769348689641465,
+     "mev_per_atom": -0.08526891096508522
     },
     "decomposition": {
-     "percent": 0.00030643241009130595,
-     "mev_per_atom": 4.528961464883574e-05
-    },
-    "truncation_orders": {},
-    "truncation_rest": {
-     "percent": -0.5769348690770331,
-     "mev_per_atom": -0.08526891098167381
+     "percent": 0.00030643241004401316,
+     "mev_per_atom": 4.528961464189685e-05
     },
     "orders": {
      "2": {
-      "percent": -1.2191797906961004e-07,
-      "mev_per_atom": -1.9083864118603817e-08
+      "percent": -1.2191802339899312e-07,
+      "mev_per_atom": -1.908387105749772e-08
      },
      "3": {
-      "percent": 0.010701234621700018,
-      "mev_per_atom": 0.00013600999607584394
+      "percent": 0.010701234621688644,
+      "mev_per_atom": 0.00013600999607569936
      },
      "4": {
-      "percent": -0.018784529594973114,
-      "mev_per_atom": -9.070129756035977e-05
+      "percent": -0.01878452959495814,
+      "mev_per_atom": -9.07012975602875e-05
      }
     },
-    "forces": 1.535762142279495,
-    "forces_truncation": 1.3477684365139384,
-    "forces_decomposition": 0.6244871678734336
+    "forces": 1.5357621422794867,
+    "forces_truncation": 1.3477684365139355,
+    "forces_decomposition": 0.6244871678733988
    },
    "environment": {
+    "commit": "8575bef",
     "modified": true,
     "torch": "2.14.1",
     "cuda": "13.2",
     "device": "NVIDIA H100 80GB HBM3",
     "machine": "x86_64",
     "threads": 1,
-    "load": 2.92431640625,
-    "date": "2026-12-16 02:01"
+    "load": 4.24462890625,
+    "date": "2026-12-18 18:55"
    },
    "repeats": 3,
    "warmup": 1,
    "spectral_interval": [
-    -0.5978090958010932,
-    0.3025775426678647
-   ],
-   "last_change": 5.34351822049454e-08,
-   "converged": true
+    -0.5978090958010931,
+    0.30257754266786496
+   ]
   },
   {
    "kind": "model",
@@ -1124,11 +1132,7 @@
     "n_max": 4,
     "l_max": 6,
     "rank": 16,
-    "dtype": "float64",
-    "q": 1.25,
-    "n_s": 13,
-    "p_h": 3,
-    "assigned": true
+    "dtype": "float64"
    },
    "device": "cuda",
    "periodic": [
@@ -1147,86 +1151,80 @@
    },
    "budget": 900.0,
    "reference": {
-    "kind": "tiled",
-    "key": "water_m1_g16_ec56e78d9e0095e7",
-    "tile": 2,
-    "grid": 16,
-    "energy": -22.701530846519745,
+    "kind": "direct",
+    "key": "water_m2_g8_1c125a6dd67665ba",
+    "tile": 1,
+    "grid": 8,
+    "energy": -22.70153084654521,
     "rings": [
-     -24.043061991241736,
-     1.9522173034956616,
-     -0.7416592060415236
+     -24.04306199124172,
+     1.9522173034956618,
+     -0.7416592060415237
     ],
-    "rms_force": 0.0004580025304679651
+    "rms_force": 0.0004580025304679653
    },
    "status": "ok",
-   "wall": 5.213833459885791,
-   "seconds": 0.01438547414727509,
-   "median": 0.014392812037840486,
-   "peak_memory": 181629952,
-   "max_rss": 1446715392,
+   "wall": 6.273404412902892,
+   "seconds": 0.009704099036753178,
+   "median": 0.010048175230622292,
+   "peak_memory": 688707584,
+   "max_rss": 1425108992,
    "model": {
-    "energy": -22.832790172719097,
+    "energy": -22.832790172719093,
     "rings": [
-     -24.04306202055455,
+     -24.043062020554547,
      1.9527390678880392,
      -0.742467220052583
     ]
    },
    "errors": {
     "energy": {
-     "percent": -0.5781959247011516,
-     "mev_per_atom": -0.08545529049436978
+     "percent": -0.5781959245883105,
+     "mev_per_atom": -0.08545529047778815
     },
     "truncation": {
-     "percent": -0.5769348690770331,
-     "mev_per_atom": -0.08526891098167381
+     "percent": -0.5769348689641465,
+     "mev_per_atom": -0.08526891096508522
     },
     "decomposition": {
-     "percent": -0.0012610556241184241,
-     "mev_per_atom": -0.00018637951269597405
-    },
-    "truncation_orders": {},
-    "truncation_rest": {
-     "percent": -0.5769348690770331,
-     "mev_per_atom": -0.08526891098167381
+     "percent": -0.0012610556241639584,
+     "mev_per_atom": -0.00018637951270291295
     },
     "orders": {
      "2": {
-      "percent": -1.2191797906961004e-07,
-      "mev_per_atom": -1.9083864118603817e-08
+      "percent": -1.2191802339899312e-07,
+      "mev_per_atom": -1.908387105749772e-08
      },
      "3": {
-      "percent": 0.026726757899509113,
-      "mev_per_atom": 0.0003396903596208402
+      "percent": 0.026726757899497737,
+      "mev_per_atom": 0.0003396903596206956
      },
      "4": {
-      "percent": -0.10894680528164523,
-      "mev_per_atom": -0.0005260507884501659
+      "percent": -0.10894680528163024,
+      "mev_per_atom": -0.0005260507884500935
      }
     },
-    "forces": 1.4974856822696359,
-    "forces_truncation": 1.3477684365139384,
-    "forces_decomposition": 0.5058865818124654
+    "forces": 1.4974856822696436,
+    "forces_truncation": 1.3477684365139355,
+    "forces_decomposition": 0.5058865818124144
    },
    "environment": {
+    "commit": "8575bef",
     "modified": true,
     "torch": "2.14.1",
     "cuda": "13.2",
     "device": "NVIDIA H100 80GB HBM3",
     "machine": "x86_64",
     "threads": 1,
-    "load": 2.9306640625,
-    "date": "2026-12-16 02:01"
+    "load": 4.224609375,
+    "date": "2026-12-18 18:55"
    },
    "repeats": 3,
    "warmup": 1,
    "spectral_interval": [
-    -0.5978090958010932,
-    0.3025775426678647
-   ],
-   "last_change": 5.34351822049454e-08,
-   "converged": true
+    -0.5978090958010931,
+    0.30257754266786496
+   ]
   },
   {
    "kind": "model",
@@ -1237,11 +1235,7 @@
     "n_max": 4,
     "l_max": 7,
     "rank": 16,
-    "dtype": "float64",
-    "q": 1.25,
-    "n_s": 13,
-    "p_h": 3,
-    "assigned": true
+    "dtype": "float64"
    },
    "device": "cuda",
    "periodic": [
@@ -1260,86 +1254,80 @@
    },
    "budget": 900.0,
    "reference": {
-    "kind": "tiled",
-    "key": "water_m1_g16_ec56e78d9e0095e7",
-    "tile": 2,
-    "grid": 16,
-    "energy": -22.701530846519745,
+    "kind": "direct",
+    "key": "water_m2_g8_1c125a6dd67665ba",
+    "tile": 1,
+    "grid": 8,
+    "energy": -22.70153084654521,
     "rings": [
-     -24.043061991241736,
-     1.9522173034956616,
-     -0.7416592060415236
+     -24.04306199124172,
+     1.9522173034956618,
+     -0.7416592060415237
     ],
-    "rms_force": 0.0004580025304679651
+    "rms_force": 0.0004580025304679653
    },
    "status": "ok",
-   "wall": 4.618443879066035,
-   "seconds": 0.019489027094095945,
-   "median": 0.019669238943606615,
-   "peak_memory": 873263104,
-   "max_rss": 1434988544,
+   "wall": 5.375143417622894,
+   "seconds": 0.01173819787800312,
+   "median": 0.012040584813803434,
+   "peak_memory": 1060203008,
+   "max_rss": 1416368128,
    "model": {
     "energy": -22.832830712722764,
     "rings": [
-     -24.04306202055455,
+     -24.043062020554547,
      1.9528303809666807,
-     -0.742599073134895
+     -0.7425990731348949
     ]
    },
    "errors": {
     "energy": {
-     "percent": -0.5783745029826824,
-     "mev_per_atom": -0.08548168372592378
+     "percent": -0.5783745028698568,
+     "mev_per_atom": -0.08548168370934445
     },
     "truncation": {
-     "percent": -0.5769348690770331,
-     "mev_per_atom": -0.08526891098167381
+     "percent": -0.5769348689641465,
+     "mev_per_atom": -0.08526891096508522
     },
     "decomposition": {
-     "percent": -0.001439633905649374,
-     "mev_per_atom": -0.00021277274424996717
-    },
-    "truncation_orders": {},
-    "truncation_rest": {
-     "percent": -0.5769348690770331,
-     "mev_per_atom": -0.08526891098167381
+     "percent": -0.0014396339057103577,
+     "mev_per_atom": -0.00021277274425921902
     },
     "orders": {
      "2": {
-      "percent": -1.2191797906961004e-07,
-      "mev_per_atom": -1.9083864118603817e-08
+      "percent": -1.2191802339899312e-07,
+      "mev_per_atom": -1.908387105749772e-08
      },
      "3": {
-      "percent": 0.03140416130526796,
-      "mev_per_atom": 0.0003991389785280794
+      "percent": 0.03140416130525658,
+      "mev_per_atom": 0.0003991389785279349
      },
      "4": {
-      "percent": -0.12672492779909478,
-      "mev_per_atom": -0.0006118926389137112
+      "percent": -0.12672492779906483,
+      "mev_per_atom": -0.0006118926389135666
      }
     },
-    "forces": 1.4269621632777876,
-    "forces_truncation": 1.3477684365139384,
-    "forces_decomposition": 0.33538487833725716
+    "forces": 1.4269621632777874,
+    "forces_truncation": 1.3477684365139355,
+    "forces_decomposition": 0.33538487833721736
    },
    "environment": {
+    "commit": "8575bef",
     "modified": true,
     "torch": "2.14.1",
     "cuda": "13.2",
     "device": "NVIDIA H100 80GB HBM3",
     "machine": "x86_64",
     "threads": 1,
-    "load": 2.9365234375,
-    "date": "2026-12-16 02:01"
+    "load": 4.20654296875,
+    "date": "2026-12-18 18:56"
    },
    "repeats": 3,
    "warmup": 1,
    "spectral_interval": [
-    -0.5978090958010932,
-    0.3025775426678647
-   ],
-   "last_change": 5.34351822049454e-08,
-   "converged": true
+    -0.5978090958010931,
+    0.30257754266786496
+   ]
   },
   {
    "kind": "model",
@@ -1350,11 +1338,7 @@
     "n_max": 4,
     "l_max": 8,
     "rank": 16,
-    "dtype": "float64",
-    "q": 1.25,
-    "n_s": 13,
-    "p_h": 3,
-    "assigned": true
+    "dtype": "float64"
    },
    "device": "cuda",
    "periodic": [
@@ -1373,111 +1357,80 @@
    },
    "budget": 900.0,
    "reference": {
-    "kind": "tiled",
-    "key": "water_m1_g16_ec56e78d9e0095e7",
-    "tile": 2,
-    "grid": 16,
-    "energy": -22.701530846519745,
+    "kind": "direct",
+    "key": "water_m2_g8_1c125a6dd67665ba",
+    "tile": 1,
+    "grid": 8,
+    "energy": -22.70153084654521,
     "rings": [
-     -24.043061991241736,
-     1.9522173034956616,
-     -0.7416592060415236
+     -24.04306199124172,
+     1.9522173034956618,
+     -0.7416592060415237
     ],
-    "rms_force": 0.0004580025304679651
+    "rms_force": 0.0004580025304679653
    },
    "status": "ok",
-   "wall": 5.0007007450331,
-   "seconds": 0.028501263819634914,
-   "median": 0.02865084703080356,
-   "peak_memory": 931772928,
-   "max_rss": 1420763136,
+   "wall": 5.777267958968878,
+   "seconds": 0.01455963496118784,
+   "median": 0.019307924900203943,
+   "peak_memory": 1561289216,
+   "max_rss": 1411194880,
    "model": {
-    "energy": -22.832831004846508,
+    "energy": -22.832831004846504,
     "rings": [
-     -24.04306202055455,
+     -24.043062020554547,
      1.9527839949465629,
      -0.7425529792385172
     ]
    },
    "errors": {
     "energy": {
-     "percent": -0.5783757897846423,
-     "mev_per_atom": -0.08548187391065286
+     "percent": -0.5783757896718011,
+     "mev_per_atom": -0.0854818738940712
     },
     "truncation": {
-     "percent": -0.5769348690770331,
-     "mev_per_atom": -0.08526891098167381
+     "percent": -0.5769348689641465,
+     "mev_per_atom": -0.08526891096508522
     },
     "decomposition": {
-     "percent": -0.0014409207076092783,
-     "mev_per_atom": -0.00021296292897904356
-    },
-    "truncation_orders": {},
-    "truncation_rest": {
-     "percent": -0.5769348690770331,
-     "mev_per_atom": -0.08526891098167381
+     "percent": -0.001440920707654611,
+     "mev_per_atom": -0.00021296292898598246
     },
     "orders": {
      "2": {
-      "percent": -1.2191797906961004e-07,
-      "mev_per_atom": -1.9083864118603817e-08
+      "percent": -1.2191802339899312e-07,
+      "mev_per_atom": -1.908387105749772e-08
      },
      "3": {
-      "percent": 0.029028092819715558,
-      "mev_per_atom": 0.0003689397466805136
+      "percent": 0.02902809281970418,
+      "mev_per_atom": 0.000368939746680369
      },
      "4": {
-      "percent": -0.12050995790424189,
-      "mev_per_atom": -0.0005818835917926918
+      "percent": -0.1205099579042269,
+      "mev_per_atom": -0.0005818835917926196
      }
     },
-    "forces": 1.3832031472869954,
-    "forces_truncation": 1.3477684365139384,
-    "forces_decomposition": 0.19634643981970162
+    "forces": 1.3832031472869766,
+    "forces_truncation": 1.3477684365139355,
+    "forces_decomposition": 0.19634643981967195
    },
    "environment": {
+    "commit": "8575bef",
     "modified": true,
     "torch": "2.14.1",
     "cuda": "13.2",
     "device": "NVIDIA H100 80GB HBM3",
     "machine": "x86_64",
     "threads": 1,
-    "load": 2.94189453125,
-    "date": "2026-12-16 02:01"
+    "load": 4.18994140625,
+    "date": "2026-12-18 18:56"
    },
    "repeats": 3,
    "warmup": 1,
    "spectral_interval": [
-    -0.5978090958010932,
-    0.3025775426678647
-   ],
-   "last_change": 5.34351822049454e-08,
-   "converged": true
-  },
-  {
-   "kind": "reference",
-   "system": "water",
-   "m": 4,
-   "n_atoms": 12288,
-   "grid": 4,
-   "unit_grid": 16,
-   "device": "cuda",
-   "key": "water_m4_g4_aa04bdace693fc06",
-   "parameters": {
-    "eta_per_angstrom": 0.4,
-    "omega0_ev": 11.700895990477914,
-    "alpha_bohr3": {
-     "H": 4.5,
-     "C": 8.6,
-     "O": 5.3
-    }
-   },
-   "budget": 9000.0,
-   "memory": 85017493504,
-   "status": "over memory",
-   "error": "predicted 6.96e+11 B of 8.5e+10",
-   "predicted": true,
-   "predicted_bytes": 695784701952
+    -0.5978090958010931,
+    0.30257754266786496
+   ]
   },
   {
    "kind": "model",
@@ -1488,11 +1441,7 @@
     "n_max": 4,
     "l_max": 4,
     "rank": 16,
-    "dtype": "float64",
-    "q": 1.25,
-    "n_s": 13,
-    "p_h": 3,
-    "assigned": true
+    "dtype": "float64"
    },
    "device": "cuda",
    "periodic": [
@@ -1524,41 +1473,36 @@
     "rms_force": 0.0004580025304679651
    },
    "status": "ok",
-   "wall": 4.578477924922481,
-   "seconds": 0.02634854195639491,
-   "median": 0.026387594174593687,
-   "peak_memory": 729846272,
-   "max_rss": 1424789504,
+   "wall": 5.266371531877667,
+   "seconds": 0.015551472082734108,
+   "median": 0.015738249756395817,
+   "peak_memory": 1668062208,
+   "max_rss": 1393405952,
    "model": {
-    "energy": -182.64734497880667,
+    "energy": -182.64734497880661,
     "rings": [
-     -192.344496164442,
+     -192.34449616444195,
      15.61661807435393,
      -5.9194668887186
     ]
    },
    "errors": {
     "energy": {
-     "percent": -0.5699495628988593,
-     "mev_per_atom": -0.0842365077025319
+     "percent": -0.569949562898828,
+     "mev_per_atom": -0.08423650770252727
     },
     "truncation": {
      "percent": -0.5769348690770331,
      "mev_per_atom": -0.08526891098167381
     },
     "decomposition": {
-     "percent": 0.0069853061781737944,
-     "mev_per_atom": 0.0010324032791419098
-    },
-    "truncation_orders": {},
-    "truncation_rest": {
-     "percent": -0.5769348690770331,
-     "mev_per_atom": -0.08526891098167381
+     "percent": 0.006985306178205094,
+     "mev_per_atom": 0.0010324032791465358
     },
     "orders": {
      "2": {
-      "percent": -1.219208900324274e-07,
-      "mev_per_atom": -1.9084319772636842e-08
+      "percent": -1.219208604795054e-07,
+      "mev_per_atom": -1.908431514670757e-08
      },
      "3": {
       "percent": -0.007173596974556369,
@@ -1569,28 +1513,27 @@
       "mev_per_atom": 0.0011235969737620997
      }
     },
-    "forces": 1.3266083669612363,
+    "forces": 1.3266083669612578,
     "forces_truncation": 1.3477684365139384,
-    "forces_decomposition": 0.5559936149859643
+    "forces_decomposition": 0.5559936149859647
    },
    "environment": {
+    "commit": "8575bef",
     "modified": true,
     "torch": "2.14.1",
     "cuda": "13.2",
     "device": "NVIDIA H100 80GB HBM3",
     "machine": "x86_64",
     "threads": 1,
-    "load": 2.94677734375,
-    "date": "2026-12-16 02:01"
+    "load": 4.17431640625,
+    "date": "2026-12-18 18:56"
    },
    "repeats": 3,
    "warmup": 1,
    "spectral_interval": [
     -0.5978090958010932,
     0.3025775426678647
-   ],
-   "last_change": 5.34351822049454e-08,
-   "converged": true
+   ]
   },
   {
    "kind": "model",
@@ -1601,11 +1544,7 @@
     "n_max": 4,
     "l_max": 5,
     "rank": 16,
-    "dtype": "float64",
-    "q": 1.25,
-    "n_s": 13,
-    "p_h": 3,
-    "assigned": true
+    "dtype": "float64"
    },
    "device": "cuda",
    "periodic": [
@@ -1637,73 +1576,67 @@
     "rms_force": 0.0004580025304679651
    },
    "status": "ok",
-   "wall": 4.883472802117467,
-   "seconds": 0.038029421819373965,
-   "median": 0.03806604305282235,
-   "peak_memory": 780231680,
-   "max_rss": 1415131136,
+   "wall": 5.672417023219168,
+   "seconds": 0.022370567079633474,
+   "median": 0.02247686590999365,
+   "peak_memory": 2176713216,
+   "max_rss": 1384759296,
    "model": {
-    "energy": -182.6594746315143,
+    "energy": -182.65947463151426,
     "rings": [
-     -192.344496164442,
+     -192.34449616444195,
      15.619409718803785,
-     -5.934388185876125
+     -5.9343881858761245
     ]
    },
    "errors": {
     "energy": {
-     "percent": -0.5766284366660341,
-     "mev_per_atom": -0.08522362136689082
+     "percent": -0.5766284366660028,
+     "mev_per_atom": -0.0852236213668862
     },
     "truncation": {
      "percent": -0.5769348690770331,
      "mev_per_atom": -0.08526891098167381
     },
     "decomposition": {
-     "percent": 0.0003064324109989865,
-     "mev_per_atom": 4.528961478298769e-05
-    },
-    "truncation_orders": {},
-    "truncation_rest": {
-     "percent": -0.5769348690770331,
-     "mev_per_atom": -0.08526891098167381
+     "percent": 0.00030643241103028585,
+     "mev_per_atom": 4.528961478761362e-05
     },
     "orders": {
      "2": {
-      "percent": -1.219208900324274e-07,
-      "mev_per_atom": -1.9084319772636842e-08
+      "percent": -1.219208604795054e-07,
+      "mev_per_atom": -1.908431514670757e-08
      },
      "3": {
       "percent": 0.01070123466468225,
       "mev_per_atom": 0.00013600999662213725
      },
      "4": {
-      "percent": -0.018784529586799794,
-      "mev_per_atom": -9.070129752089481e-05
+      "percent": -0.018784529586784823,
+      "mev_per_atom": -9.070129752082254e-05
      }
     },
-    "forces": 1.535762143335864,
+    "forces": 1.5357621433358704,
     "forces_truncation": 1.3477684365139384,
-    "forces_decomposition": 0.6244871684042723
+    "forces_decomposition": 0.6244871684042665
    },
    "environment": {
+    "commit": "8575bef",
     "modified": true,
     "torch": "2.14.1",
     "cuda": "13.2",
     "device": "NVIDIA H100 80GB HBM3",
     "machine": "x86_64",
     "threads": 1,
-    "load": 2.951171875,
-    "date": "2026-12-16 02:01"
+    "load": 4.16015625,
+    "date": "2026-12-18 18:56"
    },
    "repeats": 3,
    "warmup": 1,
    "spectral_interval": [
     -0.5978090958010932,
     0.3025775426678647
-   ],
-   "last_change": 5.34351822049454e-08,
-   "converged": true
+   ]
   },
   {
    "kind": "model",
@@ -1714,11 +1647,7 @@
     "n_max": 4,
     "l_max": 6,
     "rank": 16,
-    "dtype": "float64",
-    "q": 1.25,
-    "n_s": 13,
-    "p_h": 3,
-    "assigned": true
+    "dtype": "float64"
    },
    "device": "cuda",
    "periodic": [
@@ -1750,73 +1679,67 @@
     "rms_force": 0.0004580025304679651
    },
    "status": "ok",
-   "wall": 5.485576228005812,
-   "seconds": 0.06616262602619827,
-   "median": 0.06639215885661542,
-   "peak_memory": 907429888,
-   "max_rss": 1433518080,
+   "wall": 6.392294147051871,
+   "seconds": 0.028425571974366903,
+   "median": 0.02858506515622139,
+   "peak_memory": 2877595648,
+   "max_rss": 1408053248,
    "model": {
-    "energy": -182.66232138174047,
+    "energy": -182.6623213817404,
     "rings": [
-     -192.344496164442,
+     -192.34449616444195,
      15.621912543120514,
-     -5.939737760418981
+     -5.93973776041898
     ]
    },
    "errors": {
     "energy": {
-     "percent": -0.5781959246943752,
-     "mev_per_atom": -0.08545529049336827
+     "percent": -0.5781959246943439,
+     "mev_per_atom": -0.08545529049336364
     },
     "truncation": {
      "percent": -0.5769348690770331,
      "mev_per_atom": -0.08526891098167381
     },
     "decomposition": {
-     "percent": -0.001261055617342119,
-     "mev_per_atom": -0.00018637951169446035
-    },
-    "truncation_orders": {},
-    "truncation_rest": {
-     "percent": -0.5769348690770331,
-     "mev_per_atom": -0.08526891098167381
+     "percent": -0.0012610556173108195,
+     "mev_per_atom": -0.00018637951168983444
     },
     "orders": {
      "2": {
-      "percent": -1.219208900324274e-07,
-      "mev_per_atom": -1.9084319772636842e-08
+      "percent": -1.219208604795054e-07,
+      "mev_per_atom": -1.908431514670757e-08
      },
      "3": {
       "percent": 0.026726758003239717,
       "mev_per_atom": 0.00033969036093923
      },
      "4": {
-      "percent": -0.10894680525327813,
-      "mev_per_atom": -0.0005260507883131949
+      "percent": -0.10894680525326315,
+      "mev_per_atom": -0.0005260507883131227
      }
     },
-    "forces": 1.4974856837603465,
+    "forces": 1.4974856837603292,
     "forces_truncation": 1.3477684365139384,
-    "forces_decomposition": 0.5058865810947262
+    "forces_decomposition": 0.505886581094729
    },
    "environment": {
+    "commit": "8575bef",
     "modified": true,
     "torch": "2.14.1",
     "cuda": "13.2",
     "device": "NVIDIA H100 80GB HBM3",
     "machine": "x86_64",
     "threads": 1,
-    "load": 2.95556640625,
-    "date": "2026-12-16 02:01"
+    "load": 4.14697265625,
+    "date": "2026-12-18 18:56"
    },
    "repeats": 3,
    "warmup": 1,
    "spectral_interval": [
     -0.5978090958010932,
     0.3025775426678647
-   ],
-   "last_change": 5.34351822049454e-08,
-   "converged": true
+   ]
   },
   {
    "kind": "model",
@@ -1827,11 +1750,7 @@
     "n_max": 4,
     "l_max": 7,
     "rank": 16,
-    "dtype": "float64",
-    "q": 1.25,
-    "n_s": 13,
-    "p_h": 3,
-    "assigned": true
+    "dtype": "float64"
    },
    "device": "cuda",
    "periodic": [
@@ -1863,41 +1782,36 @@
     "rms_force": 0.0004580025304679651
    },
    "status": "ok",
-   "wall": 5.132416401989758,
-   "seconds": 0.11920431605540216,
-   "median": 0.11964591406285763,
-   "peak_memory": 3328441344,
-   "max_rss": 1421443072,
+   "wall": 5.540696319192648,
+   "seconds": 0.05269877379760146,
+   "median": 0.052978789899498224,
+   "peak_memory": 3165874688,
+   "max_rss": 1400729600,
    "model": {
-    "energy": -182.66264570178706,
+    "energy": -182.66264570178703,
     "rings": [
-     -192.344496164442,
+     -192.34449616444195,
      15.622643047734456,
      -5.940792585079506
     ]
    },
    "errors": {
     "energy": {
-     "percent": -0.5783745029854055,
-     "mev_per_atom": -0.08548168372632624
+     "percent": -0.5783745029853898,
+     "mev_per_atom": -0.08548168372632392
     },
     "truncation": {
      "percent": -0.5769348690770331,
      "mev_per_atom": -0.08526891098167381
     },
     "decomposition": {
-     "percent": -0.0014396339083724158,
-     "mev_per_atom": -0.00021277274465242302
-    },
-    "truncation_orders": {},
-    "truncation_rest": {
-     "percent": -0.5769348690770331,
-     "mev_per_atom": -0.08526891098167381
+     "percent": -0.001439633908356766,
+     "mev_per_atom": -0.00021277274465011006
     },
     "orders": {
      "2": {
-      "percent": -1.219208900324274e-07,
-      "mev_per_atom": -1.9084319772636842e-08
+      "percent": -1.219208604795054e-07,
+      "mev_per_atom": -1.908431514670757e-08
      },
      "3": {
       "percent": 0.031404161311739745,
@@ -1908,28 +1822,27 @@
       "mev_per_atom": -0.0006118926389418281
      }
     },
-    "forces": 1.4269621633330931,
+    "forces": 1.4269621633330816,
     "forces_truncation": 1.3477684365139384,
-    "forces_decomposition": 0.335384878639713
+    "forces_decomposition": 0.3353848786397025
    },
    "environment": {
+    "commit": "8575bef",
     "modified": true,
     "torch": "2.14.1",
     "cuda": "13.2",
     "device": "NVIDIA H100 80GB HBM3",
     "machine": "x86_64",
     "threads": 1,
-    "load": 2.95947265625,
-    "date": "2026-12-16 02:01"
+    "load": 4.12353515625,
+    "date": "2026-12-18 18:56"
    },
    "repeats": 3,
    "warmup": 1,
    "spectral_interval": [
     -0.5978090958010932,
     0.3025775426678647
-   ],
-   "last_change": 5.34351822049454e-08,
-   "converged": true
+   ]
   },
   {
    "kind": "model",
@@ -1940,11 +1853,7 @@
     "n_max": 4,
     "l_max": 8,
     "rank": 16,
-    "dtype": "float64",
-    "q": 1.25,
-    "n_s": 13,
-    "p_h": 3,
-    "assigned": true
+    "dtype": "float64"
    },
    "device": "cuda",
    "periodic": [
@@ -1976,41 +1885,36 @@
     "rms_force": 0.0004580025304679651
    },
    "status": "ok",
-   "wall": 5.75833746092394,
-   "seconds": 0.18904966791160405,
-   "median": 0.1892618138808757,
-   "peak_memory": 3619108352,
-   "max_rss": 1430413312,
+   "wall": 6.008406837936491,
+   "seconds": 0.0680319587700069,
+   "median": 0.06804107083007693,
+   "peak_memory": 3460997120,
+   "max_rss": 1411997696,
    "model": {
-    "energy": -182.66264803879997,
+    "energy": -182.66264803879992,
     "rings": [
-     -192.344496164442,
+     -192.34449616444195,
      15.622271959555176,
      -5.940423833913169
     ]
    },
    "errors": {
     "energy": {
-     "percent": -0.5783757898000104,
-     "mev_per_atom": -0.08548187391292418
+     "percent": -0.5783757897999791,
+     "mev_per_atom": -0.08548187391291956
     },
     "truncation": {
      "percent": -0.5769348690770331,
      "mev_per_atom": -0.08526891098167381
     },
     "decomposition": {
-     "percent": -0.0014409207229772502,
-     "mev_per_atom": -0.00021296293125037483
-    },
-    "truncation_orders": {},
-    "truncation_rest": {
-     "percent": -0.5769348690770331,
-     "mev_per_atom": -0.08526891098167381
+     "percent": -0.0014409207229459508,
+     "mev_per_atom": -0.00021296293124574892
     },
     "orders": {
      "2": {
-      "percent": -1.219208900324274e-07,
-      "mev_per_atom": -1.9084319772636842e-08
+      "percent": -1.219208604795054e-07,
+      "mev_per_atom": -1.908431514670757e-08
      },
      "3": {
       "percent": 0.029028092708773857,
@@ -2021,51 +1925,27 @@
       "mev_per_atom": -0.0005818835922021589
      }
     },
-    "forces": 1.383203149949573,
+    "forces": 1.3832031499495803,
     "forces_truncation": 1.3477684365139384,
-    "forces_decomposition": 0.19634643969563279
+    "forces_decomposition": 0.1963464396956264
    },
    "environment": {
+    "commit": "8575bef",
     "modified": true,
     "torch": "2.14.1",
     "cuda": "13.2",
     "device": "NVIDIA H100 80GB HBM3",
     "machine": "x86_64",
     "threads": 1,
-    "load": 2.962890625,
-    "date": "2026-12-16 02:01"
+    "load": 4.19384765625,
+    "date": "2026-12-18 18:56"
    },
    "repeats": 3,
    "warmup": 1,
    "spectral_interval": [
     -0.5978090958010932,
     0.3025775426678647
-   ],
-   "last_change": 5.34351822049454e-08,
-   "converged": true
-  },
-  {
-   "kind": "reference",
-   "system": "water",
-   "m": 8,
-   "n_atoms": 98304,
-   "grid": 2,
-   "unit_grid": 16,
-   "device": "cuda",
-   "key": "water_m8_g2_d02c9a6c3ec6a519",
-   "parameters": {
-    "eta_per_angstrom": 0.4,
-    "omega0_ev": 11.700895990477914,
-    "alpha_bohr3": {
-     "H": 4.5,
-     "C": 8.6,
-     "O": 5.3
-    }
-   },
-   "budget": 9000.0,
-   "memory": 85017493504,
-   "status": "skipped",
-   "error": "a smaller size did not finish"
+   ]
   },
   {
    "kind": "model",
@@ -2076,11 +1956,7 @@
     "n_max": 4,
     "l_max": 4,
     "rank": 16,
-    "dtype": "float64",
-    "q": 1.25,
-    "n_s": 13,
-    "p_h": 3,
-    "assigned": true
+    "dtype": "float64"
    },
    "device": "cuda",
    "periodic": [
@@ -2112,15 +1988,15 @@
     "rms_force": 0.0004580025304679651
    },
    "status": "ok",
-   "wall": 5.823425697861239,
-   "seconds": 0.18581550801172853,
-   "median": 0.18587514199316502,
-   "peak_memory": 5330062336,
-   "max_rss": 1766293504,
+   "wall": 5.866039322689176,
+   "seconds": 0.10600515594705939,
+   "median": 0.10605632467195392,
+   "peak_memory": 5640464896,
+   "max_rss": 1650835456,
    "model": {
     "energy": -1461.1787598298747,
     "rings": [
-     -1538.7559693155354,
+     -1538.7559693155356,
      124.93294459556503,
      -47.355735109904465
     ]
@@ -2138,15 +2014,10 @@
      "percent": 0.006985306218002194,
      "mev_per_atom": 0.0010324032850284048
     },
-    "truncation_orders": {},
-    "truncation_rest": {
-     "percent": -0.5769348690770331,
-     "mev_per_atom": -0.08526891098167381
-    },
     "orders": {
      "2": {
-      "percent": -1.219208457030444e-07,
-      "mev_per_atom": -1.9084312833742938e-08
+      "percent": -1.219208604795054e-07,
+      "mev_per_atom": -1.908431514670757e-08
      },
      "3": {
       "percent": -0.007173596387409303,
@@ -2157,28 +2028,27 @@
       "mev_per_atom": 0.0011235969721785863
      }
     },
-    "forces": 1.3266083664459225,
+    "forces": 1.3266083664459245,
     "forces_truncation": 1.3477684365139384,
-    "forces_decomposition": 0.5559936147602274
+    "forces_decomposition": 0.555993614760223
    },
    "environment": {
+    "commit": "8575bef",
     "modified": true,
     "torch": "2.14.1",
     "cuda": "13.2",
     "device": "NVIDIA H100 80GB HBM3",
     "machine": "x86_64",
     "threads": 1,
-    "load": 2.96630859375,
-    "date": "2026-12-16 02:02"
+    "load": 4.17822265625,
+    "date": "2026-12-18 18:56"
    },
    "repeats": 3,
    "warmup": 1,
    "spectral_interval": [
     -0.5978090958010932,
     0.3025775426678647
-   ],
-   "last_change": 5.34351822049454e-08,
-   "converged": true
+   ]
   },
   {
    "kind": "model",
@@ -2189,11 +2059,7 @@
     "n_max": 4,
     "l_max": 5,
     "rank": 16,
-    "dtype": "float64",
-    "q": 1.25,
-    "n_s": 13,
-    "p_h": 3,
-    "assigned": true
+    "dtype": "float64"
    },
    "device": "cuda",
    "periodic": [
@@ -2225,15 +2091,15 @@
     "rms_force": 0.0004580025304679651
    },
    "status": "ok",
-   "wall": 6.279201855883002,
-   "seconds": 0.2769009359180927,
-   "median": 0.2773586460389197,
-   "peak_memory": 5737314816,
-   "max_rss": 1744105472,
+   "wall": 6.4688225709833205,
+   "seconds": 0.16014175675809383,
+   "median": 0.1601934372447431,
+   "peak_memory": 6906828800,
+   "max_rss": 1653059584,
    "model": {
     "energy": -1461.2757970518385,
     "rings": [
-     -1538.7559693155354,
+     -1538.7559693155356,
      124.95527775067733,
      -47.47510548698037
     ]
@@ -2251,15 +2117,10 @@
      "percent": 0.0003064324299976807,
      "mev_per_atom": 4.5289617590926756e-05
     },
-    "truncation_orders": {},
-    "truncation_rest": {
-     "percent": -0.5769348690770331,
-     "mev_per_atom": -0.08526891098167381
-    },
     "orders": {
      "2": {
-      "percent": -1.219208457030444e-07,
-      "mev_per_atom": -1.9084312833742938e-08
+      "percent": -1.219208604795054e-07,
+      "mev_per_atom": -1.908431514670757e-08
      },
      "3": {
       "percent": 0.01070123486240734,
@@ -2270,28 +2131,27 @@
       "mev_per_atom": -9.070129722960583e-05
      }
     },
-    "forces": 1.535762137191978,
+    "forces": 1.5357621371919787,
     "forces_truncation": 1.3477684365139384,
-    "forces_decomposition": 0.6244871635250577
+    "forces_decomposition": 0.6244871635250562
    },
    "environment": {
+    "commit": "8575bef",
     "modified": true,
     "torch": "2.14.1",
     "cuda": "13.2",
     "device": "NVIDIA H100 80GB HBM3",
     "machine": "x86_64",
     "threads": 1,
-    "load": 2.97216796875,
-    "date": "2026-12-16 02:02"
+    "load": 4.16357421875,
+    "date": "2026-12-18 18:56"
    },
    "repeats": 3,
    "warmup": 1,
    "spectral_interval": [
     -0.5978090958010932,
     0.3025775426678647
-   ],
-   "last_change": 5.34351822049454e-08,
-   "converged": true
+   ]
   },
   {
    "kind": "model",
@@ -2302,11 +2162,7 @@
     "n_max": 4,
     "l_max": 6,
     "rank": 16,
-    "dtype": "float64",
-    "q": 1.25,
-    "n_s": 13,
-    "p_h": 3,
-    "assigned": true
+    "dtype": "float64"
    },
    "device": "cuda",
    "periodic": [
@@ -2338,16 +2194,16 @@
     "rms_force": 0.0004580025304679651
    },
    "status": "ok",
-   "wall": 7.705020528985187,
-   "seconds": 0.5006694451440126,
-   "median": 0.5008188039064407,
-   "peak_memory": 6719817728,
-   "max_rss": 1745379328,
+   "wall": 7.411035405937582,
+   "seconds": 0.20884335692971945,
+   "median": 0.20898021897301078,
+   "peak_memory": 8374688256,
+   "max_rss": 1646030848,
    "model": {
     "energy": -1461.2985710512241,
     "rings": [
-     -1538.7559693155354,
-     124.97530034760334,
+     -1538.7559693155356,
+     124.97530034760337,
      -47.51790208329209
     ]
    },
@@ -2364,47 +2220,41 @@
      "percent": -0.0012610554315336383,
      "mev_per_atom": -0.00018637948423263126
     },
-    "truncation_orders": {},
-    "truncation_rest": {
-     "percent": -0.5769348690770331,
-     "mev_per_atom": -0.08526891098167381
-    },
     "orders": {
      "2": {
-      "percent": -1.219208457030444e-07,
-      "mev_per_atom": -1.9084312833742938e-08
+      "percent": -1.219208604795054e-07,
+      "mev_per_atom": -1.908431514670757e-08
      },
      "3": {
-      "percent": 0.026726760115602,
-      "mev_per_atom": 0.0003396903877868225
+      "percent": 0.026726760115624748,
+      "mev_per_atom": 0.0003396903877871116
      },
      "4": {
       "percent": -0.10894680512738505,
       "mev_per_atom": -0.000526050787705319
      }
     },
-    "forces": 1.4974856384746174,
+    "forces": 1.4974856384745971,
     "forces_truncation": 1.3477684365139384,
-    "forces_decomposition": 0.5058865654828264
+    "forces_decomposition": 0.5058865654828149
    },
    "environment": {
+    "commit": "8575bef",
     "modified": true,
     "torch": "2.14.1",
     "cuda": "13.2",
     "device": "NVIDIA H100 80GB HBM3",
     "machine": "x86_64",
     "threads": 1,
-    "load": 2.89404296875,
-    "date": "2026-12-16 02:02"
+    "load": 4.13818359375,
+    "date": "2026-12-18 18:56"
    },
    "repeats": 3,
    "warmup": 1,
    "spectral_interval": [
     -0.5978090958010932,
     0.3025775426678647
-   ],
-   "last_change": 5.34351822049454e-08,
-   "converged": true
+   ]
   },
   {
    "kind": "model",
@@ -2415,11 +2265,7 @@
     "n_max": 4,
     "l_max": 7,
     "rank": 16,
-    "dtype": "float64",
-    "q": 1.25,
-    "n_s": 13,
-    "p_h": 3,
-    "assigned": true
+    "dtype": "float64"
    },
    "device": "cuda",
    "periodic": [
@@ -2451,15 +2297,15 @@
     "rms_force": 0.0004580025304679651
    },
    "status": "ok",
-   "wall": 9.160436112899333,
-   "seconds": 0.9254578619729728,
-   "median": 0.9257296840660274,
-   "peak_memory": 9828745728,
-   "max_rss": 1662480384,
+   "wall": 7.505912892054766,
+   "seconds": 0.40735961263999343,
+   "median": 0.4076853059232235,
+   "peak_memory": 10200163840,
+   "max_rss": 1588035584,
    "model": {
     "energy": -1461.3011656234744,
     "rings": [
-     -1538.7559693155354,
+     -1538.7559693155356,
      124.98114437389425,
      -47.5263406818331
     ]
@@ -2477,15 +2323,10 @@
      "percent": -0.0014396345400711705,
      "mev_per_atom": -0.0002127728380152405
     },
-    "truncation_orders": {},
-    "truncation_rest": {
-     "percent": -0.5769348690770331,
-     "mev_per_atom": -0.08526891098167381
-    },
     "orders": {
      "2": {
-      "percent": -1.219208457030444e-07,
-      "mev_per_atom": -1.9084312833742938e-08
+      "percent": -1.219208604795054e-07,
+      "mev_per_atom": -1.908431514670757e-08
      },
      "3": {
       "percent": 0.03140415492365202,
@@ -2496,28 +2337,27 @@
       "mev_per_atom": -0.0006118926511188642
      }
     },
-    "forces": 1.4269622879622752,
+    "forces": 1.4269622879622612,
     "forces_truncation": 1.3477684365139384,
-    "forces_decomposition": 0.33538482294720484
+    "forces_decomposition": 0.33538482294719546
    },
    "environment": {
+    "commit": "8575bef",
     "modified": true,
     "torch": "2.14.1",
     "cuda": "13.2",
     "device": "NVIDIA H100 80GB HBM3",
     "machine": "x86_64",
     "threads": 1,
-    "load": 2.91064453125,
-    "date": "2026-12-16 02:02"
+    "load": 4.126953125,
+    "date": "2026-12-18 18:57"
    },
    "repeats": 3,
    "warmup": 1,
    "spectral_interval": [
     -0.5978090958010932,
     0.3025775426678647
-   ],
-   "last_change": 5.34351822049454e-08,
-   "converged": true
+   ]
   },
   {
    "kind": "model",
@@ -2528,11 +2368,7 @@
     "n_max": 4,
     "l_max": 8,
     "rank": 16,
-    "dtype": "float64",
-    "q": 1.25,
-    "n_s": 13,
-    "p_h": 3,
-    "assigned": true
+    "dtype": "float64"
    },
    "device": "cuda",
    "periodic": [
@@ -2564,15 +2400,15 @@
     "rms_force": 0.0004580025304679651
    },
    "status": "ok",
-   "wall": 11.930150410160422,
-   "seconds": 1.4698197981342673,
-   "median": 1.4706700390670449,
-   "peak_memory": 12438670848,
-   "max_rss": 1664442368,
+   "wall": 8.695941636804491,
+   "seconds": 0.5286921639926732,
+   "median": 0.5294345812872052,
+   "peak_memory": 12176887296,
+   "max_rss": 1592369152,
    "model": {
     "energy": -1461.3011843678344,
     "rings": [
-     -1538.7559693155354,
+     -1538.7559693155356,
      124.97817559569512,
      -47.52339064799427
     ]
@@ -2590,15 +2426,10 @@
      "percent": -0.0014409246760827975,
      "mev_per_atom": -0.00021296351550524154
     },
-    "truncation_orders": {},
-    "truncation_rest": {
-     "percent": -0.5769348690770331,
-     "mev_per_atom": -0.08526891098167381
-    },
     "orders": {
      "2": {
-      "percent": -1.219208457030444e-07,
-      "mev_per_atom": -1.9084312833742938e-08
+      "percent": -1.219208604795054e-07,
+      "mev_per_atom": -1.908431514670757e-08
      },
      "3": {
       "percent": 0.029028028081707312,
@@ -2609,51 +2440,27 @@
       "mev_per_atom": -0.0005818833550695797
      }
     },
-    "forces": 1.3832031276060648,
+    "forces": 1.3832031276060484,
     "forces_truncation": 1.3477684365139384,
-    "forces_decomposition": 0.19634656835370368
+    "forces_decomposition": 0.1963465683536887
    },
    "environment": {
+    "commit": "8575bef",
     "modified": true,
     "torch": "2.14.1",
     "cuda": "13.2",
     "device": "NVIDIA H100 80GB HBM3",
     "machine": "x86_64",
     "threads": 1,
-    "load": 2.9248046875,
-    "date": "2026-12-16 02:02"
+    "load": 4.267578125,
+    "date": "2026-12-18 18:57"
    },
    "repeats": 3,
    "warmup": 1,
    "spectral_interval": [
     -0.5978090958010932,
     0.3025775426678647
-   ],
-   "last_change": 5.34351822049454e-08,
-   "converged": true
-  },
-  {
-   "kind": "reference",
-   "system": "water",
-   "m": 16,
-   "n_atoms": 786432,
-   "grid": 1,
-   "unit_grid": 16,
-   "device": "cuda",
-   "key": "water_m16_g1_f10e024abf720f65",
-   "parameters": {
-    "eta_per_angstrom": 0.4,
-    "omega0_ev": 11.700895990477914,
-    "alpha_bohr3": {
-     "H": 4.5,
-     "C": 8.6,
-     "O": 5.3
-    }
-   },
-   "budget": 9000.0,
-   "memory": 85017493504,
-   "status": "skipped",
-   "error": "a smaller size did not finish"
+   ]
   },
   {
    "kind": "model",
@@ -2664,11 +2471,7 @@
     "n_max": 4,
     "l_max": 4,
     "rank": 16,
-    "dtype": "float64",
-    "q": 1.25,
-    "n_s": 13,
-    "p_h": 3,
-    "assigned": true
+    "dtype": "float64"
    },
    "device": "cuda",
    "periodic": [
@@ -2700,15 +2503,15 @@
     "rms_force": 0.0004580025304679651
    },
    "status": "ok",
-   "wall": 14.348518962040544,
-   "seconds": 1.508912470890209,
-   "median": 1.509092248044908,
-   "peak_memory": 42040415232,
-   "max_rss": 5224853504,
+   "wall": 10.662756762001663,
+   "seconds": 0.858831387013197,
+   "median": 0.8591990722343326,
+   "peak_memory": 32587810304,
+   "max_rss": 5076893696,
    "model": {
     "energy": -11689.430078639056,
     "rings": [
-     -12310.047754524288,
+     -12310.047754524285,
      999.463556762695,
      -378.8458808774619
     ]
@@ -2726,15 +2529,10 @@
      "percent": 0.006985306217501404,
      "mev_per_atom": 0.00103240328495439
     },
-    "truncation_orders": {},
-    "truncation_rest": {
-     "percent": -0.5769348690770331,
-     "mev_per_atom": -0.08526891098167381
-    },
     "orders": {
      "2": {
-      "percent": -1.219208900324274e-07,
-      "mev_per_atom": -1.9084319772636842e-08
+      "percent": -1.219208604795054e-07,
+      "mev_per_atom": -1.908431514670757e-08
      },
      "3": {
       "percent": -0.0071735965700183875,
@@ -2745,28 +2543,27 @@
       "mev_per_atom": 0.0011235969744340882
      }
     },
-    "forces": 1.3266083665262363,
+    "forces": 1.3266083665262405,
     "forces_truncation": 1.3477684365139384,
-    "forces_decomposition": 0.555993616689311
+    "forces_decomposition": 0.5559936166893076
    },
    "environment": {
+    "commit": "8575bef",
     "modified": true,
     "torch": "2.14.1",
     "cuda": "13.2",
     "device": "NVIDIA H100 80GB HBM3",
     "machine": "x86_64",
     "threads": 1,
-    "load": 2.9423828125,
-    "date": "2026-12-16 02:02"
+    "load": 4.22607421875,
+    "date": "2026-12-18 18:57"
    },
    "repeats": 3,
    "warmup": 1,
    "spectral_interval": [
     -0.5978090958010932,
     0.3025775426678647
-   ],
-   "last_change": 5.34351822049454e-08,
-   "converged": true
+   ]
   },
   {
    "kind": "model",
@@ -2777,11 +2574,7 @@
     "n_max": 4,
     "l_max": 5,
     "rank": 16,
-    "dtype": "float64",
-    "q": 1.25,
-    "n_s": 13,
-    "p_h": 3,
-    "assigned": true
+    "dtype": "float64"
    },
    "device": "cuda",
    "periodic": [
@@ -2813,16 +2606,16 @@
     "rms_force": 0.0004580025304679651
    },
    "status": "ok",
-   "wall": 17.415402847109362,
-   "seconds": 2.220651022857055,
-   "median": 2.2210255567915738,
-   "peak_memory": 45312053248,
-   "max_rss": 5196967936,
+   "wall": 13.130016467999667,
+   "seconds": 1.2945299101993442,
+   "median": 1.2950519202277064,
+   "peak_memory": 42361684992,
+   "max_rss": 5079224320,
    "model": {
     "energy": -11690.206376415179,
     "rings": [
-     -12310.047754524288,
-     999.64222200492,
+     -12310.047754524285,
+     999.6422220049202,
      -379.8008438958107
     ]
    },
@@ -2839,47 +2632,41 @@
      "percent": 0.00030643242594441725,
      "mev_per_atom": 4.528961699186892e-05
     },
-    "truncation_orders": {},
-    "truncation_rest": {
-     "percent": -0.5769348690770331,
-     "mev_per_atom": -0.08526891098167381
-    },
     "orders": {
      "2": {
-      "percent": -1.219208900324274e-07,
-      "mev_per_atom": -1.9084319772636842e-08
+      "percent": -1.219208604795054e-07,
+      "mev_per_atom": -1.908431514670757e-08
      },
      "3": {
-      "percent": 0.010701234812521108,
-      "mev_per_atom": 0.0001360099985011319
+      "percent": 0.010701234812543857,
+      "mev_per_atom": 0.00013600999850142104
      },
      "4": {
       "percent": -0.018784529517985232,
       "mev_per_atom": -9.070129718862299e-05
      }
     },
-    "forces": 1.5357621384601126,
+    "forces": 1.5357621384601146,
     "forces_truncation": 1.3477684365139384,
-    "forces_decomposition": 0.6244871641959117
+    "forces_decomposition": 0.6244871641959131
    },
    "environment": {
+    "commit": "8575bef",
     "modified": true,
     "torch": "2.14.1",
     "cuda": "13.2",
     "device": "NVIDIA H100 80GB HBM3",
     "machine": "x86_64",
     "threads": 1,
-    "load": 2.95947265625,
-    "date": "2026-12-16 02:03"
+    "load": 4.1748046875,
+    "date": "2026-12-18 18:57"
    },
    "repeats": 3,
    "warmup": 1,
    "spectral_interval": [
     -0.5978090958010932,
     0.3025775426678647
-   ],
-   "last_change": 5.34351822049454e-08,
-   "converged": true
+   ]
   },
   {
    "kind": "model",
@@ -2890,11 +2677,7 @@
     "n_max": 4,
     "l_max": 6,
     "rank": 16,
-    "dtype": "float64",
-    "q": 1.25,
-    "n_s": 13,
-    "p_h": 3,
-    "assigned": true
+    "dtype": "float64"
    },
    "device": "cuda",
    "periodic": [
@@ -2926,15 +2709,15 @@
     "rms_force": 0.0004580025304679651
    },
    "status": "ok",
-   "wall": 25.64485680591315,
-   "seconds": 4.005259894998744,
-   "median": 4.005425394978374,
-   "peak_memory": 53164826112,
-   "max_rss": 5197410304,
+   "wall": 15.751175194047391,
+   "seconds": 1.6721890163607895,
+   "median": 1.672364707570523,
+   "peak_memory": 55095239168,
+   "max_rss": 5075726336,
    "model": {
     "energy": -11690.388568403847,
     "rings": [
-     -12310.047754524296,
+     -12310.047754524285,
      999.8024027846288,
      -380.14321666418726
     ]
@@ -2952,15 +2735,10 @@
      "percent": -0.0012610553803748814,
      "mev_per_atom": -0.00018637947667154986
     },
-    "truncation_orders": {},
-    "truncation_rest": {
-     "percent": -0.5769348690770331,
-     "mev_per_atom": -0.08526891098167381
-    },
     "orders": {
      "2": {
-      "percent": -1.2192094913827143e-07,
-      "mev_per_atom": -1.908432902449538e-08
+      "percent": -1.219208604795054e-07,
+      "mev_per_atom": -1.908431514670757e-08
      },
      "3": {
       "percent": 0.02672676049599304,
@@ -2971,28 +2749,27 @@
       "mev_per_atom": -0.0005260507849721175
      }
     },
-    "forces": 1.4974856385654096,
+    "forces": 1.4974856385654063,
     "forces_truncation": 1.3477684365139384,
-    "forces_decomposition": 0.5058865719269473
+    "forces_decomposition": 0.5058865719269441
    },
    "environment": {
+    "commit": "8575bef",
     "modified": true,
     "torch": "2.14.1",
     "cuda": "13.2",
     "device": "NVIDIA H100 80GB HBM3",
     "machine": "x86_64",
     "threads": 1,
-    "load": 2.974609375,
-    "date": "2026-12-16 02:03"
+    "load": 4.13525390625,
+    "date": "2026-12-18 18:57"
    },
    "repeats": 3,
    "warmup": 1,
    "spectral_interval": [
     -0.5978090958010932,
     0.3025775426678647
-   ],
-   "last_change": 5.34351822049454e-08,
-   "converged": true
+   ]
   },
   {
    "kind": "model",
@@ -3003,11 +2780,7 @@
     "n_max": 4,
     "l_max": 7,
     "rank": 16,
-    "dtype": "float64",
-    "q": 1.25,
-    "n_s": 13,
-    "p_h": 3,
-    "assigned": true
+    "dtype": "float64"
    },
    "device": "cuda",
    "periodic": [
@@ -3045,11 +2818,7 @@
     "n_max": 4,
     "l_max": 8,
     "rank": 16,
-    "dtype": "float64",
-    "q": 1.25,
-    "n_s": 13,
-    "p_h": 3,
-    "assigned": true
+    "dtype": "float64"
    },
    "device": "cuda",
    "periodic": [
@@ -3078,6 +2847,5 @@
    "repeats": 3,
    "warmup": 1
   }
- ],
- "system": "water"
+ ]
 }
