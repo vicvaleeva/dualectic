@@ -66,9 +66,8 @@ SHAPES = ((1, 1, 1), (1, 1, 2), (1, 2, 2), (2, 2, 2), (2, 2, 4), (2, 4, 4), (4, 
 # Bytes per element of a 3N x 3N matrix at the peak of a reference with its rings, whose
 # gradients go through the whole matrix.
 BYTES_PER_ELEMENT = {"real": 256, "complex": 512}
-# The same for the step alone: five matrices (four at the diagonalisation, 64 B per complex
-# element on a CPU at N = 768, and a margin).
-STEP_BYTES = {"real": 40, "complex": 80}
+# The same for the step alone (measured on an H100 at N = 6144: 48 B real, 118 B complex).
+STEP_BYTES = {"real": 50, "complex": 120}
 FEW = 30.0  # a point predicted above this many seconds per step is timed once
 CACHE = Path(os.environ.get("DUALECTIC_BENCH_CACHE", "~/.cache/dualectic/bench")).expanduser()
 CACHE = CACHE / "scaling"

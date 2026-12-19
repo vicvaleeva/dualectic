@@ -44,7 +44,7 @@ the section at full precision (`tab_scaling.json`).
 ## Hardware and time
 
 The records in `results/` were made on one NVIDIA H100 80GB GPU (PyTorch 2.14.1, CUDA 13.2, one
-CPU thread). The processes of all points took 11 minutes for water and 7 minutes for the bundle
+CPU thread). The processes of all points took 45 minutes for water and 26 minutes for the bundle
 in total, by their `wall` fields. On a Slurm cluster:
 
 ```sh

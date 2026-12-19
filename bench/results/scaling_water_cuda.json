@@ -1,23 +1,23 @@
 {
  "legend": {
-  "kind": "reference: pseudo-MBD of the supercell on its grid; model: one setting at one size",
+  "kind": "reference: pseudo-MBD of the supercell on its grid; model: one setting at one size; timing: the step of the reference alone, m and grid per cell row",
   "m": "copies of the unit cell along each cell row; n_atoms = m^3 times the unit cell's",
   "grid": "points per axis of the shifted k-grid of the reference: max(1, G / m), G = 16",
-  "unit_grid": "m grid: the grid of the unit cell with the same k density",
+  "unit_grid": "m grid: the grid of the unit cell with the same k density (timing: g)",
   "status": "ok; over budget; over memory; failed (an error); killed (by a signal); skipped (a smaller size did not finish, or no reference)",
   "predicted": "true: the status was predicted from a smaller size, the point was not run; predicted_seconds or predicted_bytes",
   "budget": "seconds allowed to the point's process; memory: bytes of the device",
-  "seconds": "wall time of one step, minimum over the timed calls after the warm-up calls: model energy and forces; reference energy, forces and stress",
+  "seconds": "wall time of one step, minimum over the timed calls after the warm-up calls: energy and forces, for the model and for the reference",
   "median": "seconds, median of the timed calls",
   "wall": "seconds, the whole process of the point",
   "peak_memory": "bytes allocated on the GPU at the peak of the timed calls (null on the CPU)",
   "max_rss": "bytes, peak resident set of the process after the timed calls",
   "energy": "eV per supercell; energy_mev_per_atom in meV",
   "rings": "eV per supercell: E^(n)_ref, n = 2..4; model.rings: E^(n) of the model",
-  "rings_error": "status of the rings of a reference whose energy-forces-stress step finished",
+  "rings_error": "status of the rings of a reference whose energy-and-forces step finished",
   "rms_force": "eV/Angstrom, RMS over the 3N components of the reference forces",
   "spectral_interval": "[min, max] eigenvalue of A^(1/2) T A^(1/2) at omega = 0 over the grid",
-  "convergence": "unit cell, between successive grids: relative change of energy and rings, energy change in meV per atom, RMS force change over rms_force of the finer grid",
+  "convergence": "unit cell, between successive grids: relative change of energy and rings, energy change in meV per atom, RMS force change over rms_force of the finer grid; error: the same of each coarser grid against the finest",
   "against_tiled": "direct against tiled reference: |E / E_tiled - 1| per order, and RMS(F - F_tiled) / rms_force",
   "reference": "of a model record: the reference used, direct or tiled (tile^3 copies)",
   "errors": "energy errors in percent of |E_ref| (orders: of |E^(n)_ref|) and meV per atom; forces RMS in percent of rms_force; truncation T, decomposition D, E - E_ref = T + D"
@@ -25,10 +25,10 @@
  "system": "water",
  "sources": {
   "bench/__init__.py": "666bf39f6e21b27e",
-  "bench/cells.py": "bf3982c63cd575ec",
+  "bench/cells.py": "c7fe1d3a989e84fc",
   "bench/data/water64.txt": "d7f50874bc36d477",
-  "bench/pseudo_mbd.py": "18ecb29fdea9b906",
-  "bench/scaling.py": "cac42b4eccf47acb",
+  "bench/pseudo_mbd.py": "409588f4dd904fa7",
+  "bench/scaling.py": "3e286a5cfc9e8bfe",
   "bench/timing.py": "a7436b7dfc1add1f",
   "src/dualectic/__init__.py": "56dd220752988c34",
   "src/dualectic/calculator.py": "33e5af63a7be2415",
@@ -65,7 +65,7 @@
   "src/dualectic/longrange/stack.py": "1492c91a7dd27648",
   "src/dualectic/memory.py": "fd79dec648508719",
   "src/dualectic/model.py": "1da39fef0fc94107",
-  "src/dualectic/reference.py": "62a31487fa47ed88",
+  "src/dualectic/reference.py": "574d974d027ac10c",
   "src/dualectic/shortrange/__init__.py": "9d82d960f1203156",
   "src/dualectic/shortrange/ace.py": "d4073c90b16b484d",
   "src/dualectic/shortrange/neighbours.py": "d5807d1c6312bb60",
@@ -90,7 +90,7 @@
    "grid": 8,
    "unit_grid": 8,
    "device": "cuda",
-   "key": "water_m1_g8_199280325b03bbab",
+   "key": "water_m1_g8_1a63e72b9da0e277",
    "parameters": {
     "eta_per_angstrom": 0.4,
     "omega0_ev": 11.700895990477914,
@@ -103,23 +103,24 @@
    "budget": 3600.0,
    "memory": 85017493504,
    "status": "ok",
-   "wall": 16.499259978998452,
-   "seconds": 3.905585561878979,
-   "peak_memory": 212463104,
-   "max_rss": 1385885696,
+   "wall": 14.700949024001602,
+   "seconds": 3.154342755995458,
+   "peak_memory": 109028864,
+   "max_rss": 1353760768,
    "k_points": 256,
    "energy": -2.837691256115704,
    "energy_mev_per_atom": -14.77964195893596,
-   "rms_force": 0.00045800057656668645,
+   "rms_force": 0.0004580005765666864,
    "environment": {
-    "modified": false,
+    "commit": "f116571",
+    "modified": true,
     "torch": "2.14.1",
     "cuda": "13.2",
     "device": "NVIDIA H100 80GB HBM3",
     "machine": "x86_64",
     "threads": 1,
-    "load": 2.93994140625,
-    "date": "2026-12-16 01:58"
+    "load": 5.34375,
+    "date": "2026-12-19 12:16"
    },
    "rings": [
     -3.005382635131738,
@@ -142,7 +143,7 @@
    "grid": 12,
    "unit_grid": 12,
    "device": "cuda",
-   "key": "water_m1_g12_089c205f5094b35d",
+   "key": "water_m1_g12_5098498a16c3b5ae",
    "parameters": {
     "eta_per_angstrom": 0.4,
     "omega0_ev": 11.700895990477914,
@@ -155,23 +156,24 @@
    "budget": 3600.0,
    "memory": 85017493504,
    "status": "ok",
-   "wall": 45.942782503087074,
-   "seconds": 13.068545692134649,
-   "peak_memory": 213292544,
-   "max_rss": 1386037248,
+   "wall": 41.1874026269943,
+   "seconds": 10.59295726599521,
+   "peak_memory": 109048832,
+   "max_rss": 1354743808,
    "k_points": 864,
    "energy": -2.837691345555413,
    "energy_mev_per_atom": -14.779642424767777,
-   "rms_force": 0.0004580023288451009,
+   "rms_force": 0.00045800232884510094,
    "environment": {
-    "modified": false,
+    "commit": "f116571",
+    "modified": true,
     "torch": "2.14.1",
     "cuda": "13.2",
     "device": "NVIDIA H100 80GB HBM3",
     "machine": "x86_64",
     "threads": 1,
-    "load": 2.5224609375,
-    "date": "2026-12-16 01:59"
+    "load": 6.70361328125,
+    "date": "2026-12-19 12:16"
    },
    "rings": [
     -3.0053827371316046,
@@ -194,7 +196,7 @@
    "grid": 16,
    "unit_grid": 16,
    "device": "cuda",
-   "key": "water_m1_g16_ec56e78d9e0095e7",
+   "key": "water_m1_g16_277004211ff75004",
    "parameters": {
     "eta_per_angstrom": 0.4,
     "omega0_ev": 11.700895990477914,
@@ -207,23 +209,24 @@
    "budget": 3600.0,
    "memory": 85017493504,
    "status": "ok",
-   "wall": 73.28253570897505,
-   "seconds": 31.421426722081378,
-   "peak_memory": 213335040,
-   "max_rss": 1388077056,
+   "wall": 92.71475790100521,
+   "seconds": 25.13555266900221,
+   "peak_memory": 109086720,
+   "max_rss": 1357049856,
    "k_points": 2048,
    "energy": -2.837691355814968,
    "energy_mev_per_atom": -14.779642478202959,
    "rms_force": 0.0004580025304679651,
    "environment": {
+    "commit": "f116571",
     "modified": true,
     "torch": "2.14.1",
     "cuda": "13.2",
     "device": "NVIDIA H100 80GB HBM3",
     "machine": "x86_64",
     "threads": 1,
-    "load": 2.5107421875,
-    "date": "2026-12-16 02:00"
+    "load": 7.21435546875,
+    "date": "2026-12-19 12:18"
    },
    "rings": [
     -3.005382748905217,
@@ -235,23 +238,70 @@
     0.3025775426678647
    ],
    "series_converges": true,
-   "warmup": 0,
+   "warmup": 1,
    "repeats": 1,
    "convergence": {
+    "error": {
+     "energy": [
+      0.0006969679402524243,
+      4.3367056252185954e-05,
+      1.2450149262654975e-06,
+      3.513393509457785e-08,
+      3.6154583771264015e-09
+     ],
+     "energy_mev_per_atom": [
+      0.010300936975700855,
+      0.0006409495867387704,
+      1.840087548998781e-05,
+      5.19266999769267e-07,
+      5.34351822049454e-08
+     ],
+     "forces": [
+      0.27529301130100275,
+      0.012126205798416369,
+      0.00041500908520358885,
+      1.251902401932405e-05,
+      1.311057336403481e-06
+     ]
+    },
     "grids": [
+     1,
+     2,
+     4,
      8,
      12,
      16
     ],
     "energy": [
+     0.0006540567405795006,
+     4.212386811408564e-05,
+     1.2098824975215194e-06,
      3.1518477827674474e-08,
      3.6154583771264015e-09
     ],
     "energy_mev_per_atom": [
+     0.009659987388962085,
+     0.0006225487112487826,
+     1.7881608490218543e-05,
      4.658318175643217e-07,
      5.34351822049454e-08
     ],
     "rings": [
+     [
+      0.000548037489635389,
+      0.0024729775688978606,
+      0.01416480381098073
+     ],
+     [
+      4.537921044001081e-05,
+      0.00019130045067483614,
+      0.00047179680382636313
+     ],
+     [
+      1.3024807274941708e-06,
+      5.409867862349316e-06,
+      1.3293068859665524e-05
+     ],
      [
       3.393906178317252e-08,
       1.383886705230708e-07,
@@ -264,8 +314,11 @@
      ]
     ],
     "forces": [
-     1.1208300246487556e-05,
-     1.3110573364181402e-06
+     0.26766883995366075,
+     0.011722352642378954,
+     0.00040250708069711053,
+     1.1208300246524076e-05,
+     1.311057336403481e-06
     ]
    }
   },
@@ -277,7 +330,7 @@
    "grid": 8,
    "unit_grid": 16,
    "device": "cuda",
-   "key": "water_m2_g8_1c125a6dd67665ba",
+   "key": "water_m2_g8_0499363b1f45e1a4",
    "parameters": {
     "eta_per_angstrom": 0.4,
     "omega0_ev": 11.700895990477914,
@@ -287,26 +340,27 @@
      "O": 5.3
     }
    },
-   "budget": 9000.0,
+   "budget": 3600.0,
    "memory": 85017493504,
    "status": "ok",
-   "wall": 321.880902918987,
-   "seconds": 126.37362146796659,
-   "peak_memory": 10012625408,
-   "max_rss": 1405337600,
+   "wall": 311.4376121190144,
+   "seconds": 117.13984458698542,
+   "peak_memory": 2570258944,
+   "max_rss": 1384914944,
    "k_points": 256,
    "energy": -22.70153084654521,
    "energy_mev_per_atom": -14.779642478219538,
    "rms_force": 0.0004580025304679653,
    "environment": {
-    "modified": false,
+    "commit": "f116571",
+    "modified": true,
     "torch": "2.14.1",
     "cuda": "13.2",
     "device": "NVIDIA H100 80GB HBM3",
     "machine": "x86_64",
     "threads": 1,
-    "load": 2.9619140625,
-    "date": "2026-12-16 02:15"
+    "load": 9.0625,
+    "date": "2026-12-19 12:20"
    },
    "rings": [
     -24.04306199124172,
@@ -328,7 +382,7 @@
      2.220446049250313e-16,
      2.220446049250313e-16
     ],
-    "forces": 8.145209815101396e-15
+    "forces": 8.16187989745989e-15
    }
   },
   {
@@ -339,7 +393,7 @@
    "grid": 4,
    "unit_grid": 16,
    "device": "cuda",
-   "key": "water_m4_g4_d4edb4ed3dca927d",
+   "key": "water_m4_g4_3c2424b07c681cd1",
    "parameters": {
     "eta_per_angstrom": 0.4,
     "omega0_ev": 11.700895990477914,
@@ -364,7 +418,7 @@
    "grid": 2,
    "unit_grid": 16,
    "device": "cuda",
-   "key": "water_m8_g2_e6cf4dd7ad98747b",
+   "key": "water_m8_g2_df556eb36ca54e67",
    "parameters": {
     "eta_per_angstrom": 0.4,
     "omega0_ev": 11.700895990477914,
@@ -387,7 +441,7 @@
    "grid": 1,
    "unit_grid": 16,
    "device": "cuda",
-   "key": "water_m16_g1_f35db1f37665d992",
+   "key": "water_m16_g1_c50d6d6e92fb42bf",
    "parameters": {
     "eta_per_angstrom": 0.4,
     "omega0_ev": 11.700895990477914,
@@ -2846,6 +2900,1129 @@
    "error": "exit 1: torch.OutOfMemoryError: CUDA out of memory",
    "repeats": 3,
    "warmup": 1
+  },
+  {
+   "kind": "reference",
+   "system": "water",
+   "m": 1,
+   "n_atoms": 192,
+   "grid": 1,
+   "unit_grid": 1,
+   "device": "cuda",
+   "key": "water_m1_g1_cc2734972a6abb6a",
+   "parameters": {
+    "eta_per_angstrom": 0.4,
+    "omega0_ev": 11.700895990477914,
+    "alpha_bohr3": {
+     "H": 4.5,
+     "C": 8.6,
+     "O": 5.3
+    }
+   },
+   "budget": 3600.0,
+   "memory": 85017493504,
+   "status": "ok",
+   "wall": 4.0552921909838915,
+   "seconds": 0.01499547201092355,
+   "peak_memory": 98786304,
+   "max_rss": 1387581440,
+   "k_points": 1,
+   "energy": -2.8357135759156336,
+   "energy_mev_per_atom": -14.769341541227258,
+   "rms_force": 0.0004480067611974117,
+   "environment": {
+    "commit": "f116571",
+    "modified": false,
+    "torch": "2.14.1",
+    "cuda": "13.2",
+    "device": "NVIDIA H100 80GB HBM3",
+    "machine": "x86_64",
+    "threads": 1,
+    "load": 5.1865234375,
+    "date": "2026-12-19 12:16"
+   },
+   "rings": [
+    -3.0035962618038736,
+    0.24337726528563755,
+    -0.09136820321931846
+   ],
+   "spectral_interval": [
+    -0.4726497877888268,
+    0.24692882442332317
+   ],
+   "series_converges": true,
+   "warmup": 1,
+   "repeats": 1
+  },
+  {
+   "kind": "reference",
+   "system": "water",
+   "m": 1,
+   "n_atoms": 192,
+   "grid": 2,
+   "unit_grid": 2,
+   "device": "cuda",
+   "key": "water_m1_g2_0ce96b41de021f3b",
+   "parameters": {
+    "eta_per_angstrom": 0.4,
+    "omega0_ev": 11.700895990477914,
+    "alpha_bohr3": {
+     "H": 4.5,
+     "C": 8.6,
+     "O": 5.3
+    }
+   },
+   "budget": 3600.0,
+   "memory": 85017493504,
+   "status": "ok",
+   "wall": 3.7783054470201023,
+   "seconds": 0.05069871398154646,
+   "peak_memory": 109020160,
+   "max_rss": 1353543680,
+   "k_points": 4,
+   "energy": -2.8375682934943143,
+   "energy_mev_per_atom": -14.77900152861622,
+   "rms_force": 0.0004558832202127718,
+   "environment": {
+    "commit": "f116571",
+    "modified": true,
+    "torch": "2.14.1",
+    "cuda": "13.2",
+    "device": "NVIDIA H100 80GB HBM3",
+    "machine": "x86_64",
+    "threads": 1,
+    "load": 5.251953125,
+    "date": "2026-12-19 12:16"
+   },
+   "rings": [
+    -3.005242345159071,
+    0.2439791318034686,
+    -0.09266241589248192
+   ],
+   "spectral_interval": [
+    -0.556715371668558,
+    0.2826311370667795
+   ],
+   "series_converges": true,
+   "warmup": 1,
+   "repeats": 1
+  },
+  {
+   "kind": "reference",
+   "system": "water",
+   "m": 1,
+   "n_atoms": 192,
+   "grid": 4,
+   "unit_grid": 4,
+   "device": "cuda",
+   "key": "water_m1_g4_a4c686b735877020",
+   "parameters": {
+    "eta_per_angstrom": 0.4,
+    "omega0_ev": 11.700895990477914,
+    "alpha_bohr3": {
+     "H": 4.5,
+     "C": 8.6,
+     "O": 5.3
+    }
+   },
+   "budget": 3600.0,
+   "memory": 85017493504,
+   "status": "ok",
+   "wall": 4.982030337996548,
+   "seconds": 0.39321352299884893,
+   "peak_memory": 109022208,
+   "max_rss": 1353310208,
+   "k_points": 32,
+   "energy": -2.837687822846874,
+   "energy_mev_per_atom": -14.779624077327469,
+   "rms_force": 0.0004579346924332709,
+   "environment": {
+    "commit": "f116571",
+    "modified": true,
+    "torch": "2.14.1",
+    "cuda": "13.2",
+    "device": "NVIDIA H100 80GB HBM3",
+    "machine": "x86_64",
+    "threads": 1,
+    "load": 5.31201171875,
+    "date": "2026-12-19 12:16"
+   },
+   "rings": [
+    -3.0053787206838756,
+    0.24402580512133787,
+    -0.09270613372413483
+   ],
+   "spectral_interval": [
+    -0.58766005199933,
+    0.29760799011452393
+   ],
+   "series_converges": true,
+   "warmup": 1,
+   "repeats": 1
+  },
+  {
+   "kind": "timing",
+   "system": "water",
+   "m": [
+    1,
+    1,
+    2
+   ],
+   "n_atoms": 384,
+   "grid": [
+    16,
+    16,
+    8
+   ],
+   "unit_grid": 16,
+   "device": "cuda",
+   "parameters": {
+    "eta_per_angstrom": 0.4,
+    "omega0_ev": 11.700895990477914,
+    "alpha_bohr3": {
+     "H": 4.5,
+     "C": 8.6,
+     "O": 5.3
+    }
+   },
+   "budget": 3600.0,
+   "memory": 85017493504,
+   "status": "ok",
+   "wall": 29.364526068995474,
+   "seconds": 25.95268514601048,
+   "peak_memory": 226314240,
+   "max_rss": 1369702400,
+   "k_points": 1024,
+   "energy": -5.67538271164085,
+   "energy_mev_per_atom": -14.77964247823138,
+   "rms_force": 0.0004580025304679651,
+   "environment": {
+    "commit": "f116571",
+    "modified": true,
+    "torch": "2.14.1",
+    "cuda": "13.2",
+    "device": "NVIDIA H100 80GB HBM3",
+    "machine": "x86_64",
+    "threads": 1,
+    "load": 5.701171875,
+    "date": "2026-12-19 12:24"
+   },
+   "warmup": 0,
+   "repeats": 1
+  },
+  {
+   "kind": "timing",
+   "system": "water",
+   "m": [
+    1,
+    2,
+    2
+   ],
+   "n_atoms": 768,
+   "grid": [
+    16,
+    8,
+    8
+   ],
+   "unit_grid": 16,
+   "device": "cuda",
+   "parameters": {
+    "eta_per_angstrom": 0.4,
+    "omega0_ev": 11.700895990477914,
+    "alpha_bohr3": {
+     "H": 4.5,
+     "C": 8.6,
+     "O": 5.3
+    }
+   },
+   "budget": 3600.0,
+   "memory": 85017493504,
+   "status": "ok",
+   "wall": 45.65816925399122,
+   "seconds": 42.302477059012745,
+   "peak_memory": 696859648,
+   "max_rss": 1369387008,
+   "k_points": 512,
+   "energy": -11.350765423278062,
+   "energy_mev_per_atom": -14.779642478226643,
+   "rms_force": 0.0004580025304679651,
+   "environment": {
+    "commit": "f116571",
+    "modified": true,
+    "torch": "2.14.1",
+    "cuda": "13.2",
+    "device": "NVIDIA H100 80GB HBM3",
+    "machine": "x86_64",
+    "threads": 1,
+    "load": 5.04638671875,
+    "date": "2026-12-19 12:25"
+   },
+   "warmup": 0,
+   "repeats": 1
+  },
+  {
+   "kind": "timing",
+   "system": "water",
+   "m": [
+    2,
+    2,
+    4
+   ],
+   "n_atoms": 3072,
+   "grid": [
+    8,
+    8,
+    4
+   ],
+   "unit_grid": 16,
+   "device": "cuda",
+   "parameters": {
+    "eta_per_angstrom": 0.4,
+    "omega0_ev": 11.700895990477914,
+    "alpha_bohr3": {
+     "H": 4.5,
+     "C": 8.6,
+     "O": 5.3
+    }
+   },
+   "budget": 3600.0,
+   "memory": 85017493504,
+   "status": "ok",
+   "wall": 350.79405385101563,
+   "seconds": 347.38657772997976,
+   "peak_memory": 10054510592,
+   "max_rss": 1369821184,
+   "k_points": 128,
+   "energy": -45.4030616931268,
+   "energy_mev_per_atom": -14.77964247823138,
+   "rms_force": 0.0004580025304679651,
+   "environment": {
+    "commit": "f116571",
+    "modified": true,
+    "torch": "2.14.1",
+    "cuda": "13.2",
+    "device": "NVIDIA H100 80GB HBM3",
+    "machine": "x86_64",
+    "threads": 1,
+    "load": 4.65625,
+    "date": "2026-12-19 12:30"
+   },
+   "warmup": 0,
+   "repeats": 1
+  },
+  {
+   "kind": "timing",
+   "system": "water",
+   "m": [
+    2,
+    4,
+    4
+   ],
+   "n_atoms": 6144,
+   "grid": [
+    8,
+    4,
+    4
+   ],
+   "unit_grid": 16,
+   "device": "cuda",
+   "parameters": {
+    "eta_per_angstrom": 0.4,
+    "omega0_ev": 11.700895990477914,
+    "alpha_bohr3": {
+     "H": 4.5,
+     "C": 8.6,
+     "O": 5.3
+    }
+   },
+   "budget": 3600.0,
+   "memory": 85017493504,
+   "status": "ok",
+   "wall": 1233.4338471039955,
+   "seconds": 1229.961913060979,
+   "peak_memory": 39973049344,
+   "max_rss": 1369522176,
+   "k_points": 64,
+   "energy": -90.8061233862245,
+   "energy_mev_per_atom": -14.779642478226643,
+   "rms_force": 0.0004580025304679653,
+   "environment": {
+    "commit": "f116571",
+    "modified": true,
+    "torch": "2.14.1",
+    "cuda": "13.2",
+    "device": "NVIDIA H100 80GB HBM3",
+    "machine": "x86_64",
+    "threads": 1,
+    "load": 3.40869140625,
+    "date": "2026-12-19 12:51"
+   },
+   "warmup": 0,
+   "repeats": 1
+  },
+  {
+   "kind": "timing",
+   "system": "water",
+   "m": [
+    4,
+    4,
+    4
+   ],
+   "n_atoms": 12288,
+   "grid": [
+    4,
+    4,
+    4
+   ],
+   "unit_grid": 16,
+   "device": "cuda",
+   "parameters": {
+    "eta_per_angstrom": 0.4,
+    "omega0_ev": 11.700895990477914,
+    "alpha_bohr3": {
+     "H": 4.5,
+     "C": 8.6,
+     "O": 5.3
+    }
+   },
+   "budget": 3600.0,
+   "memory": 85017493504,
+   "status": "over memory",
+   "error": "predicted 1.09e+11 B of 8.5e+10",
+   "predicted": true,
+   "predicted_bytes": 108716359680
+  },
+  {
+   "kind": "timing",
+   "system": "water",
+   "m": [
+    1,
+    1,
+    2
+   ],
+   "n_atoms": 384,
+   "grid": [
+    8,
+    8,
+    4
+   ],
+   "unit_grid": 8,
+   "device": "cuda",
+   "parameters": {
+    "eta_per_angstrom": 0.4,
+    "omega0_ev": 11.700895990477914,
+    "alpha_bohr3": {
+     "H": 4.5,
+     "C": 8.6,
+     "O": 5.3
+    }
+   },
+   "budget": 3600.0,
+   "memory": 85017493504,
+   "status": "ok",
+   "wall": 10.096648249978898,
+   "seconds": 3.1819987380004022,
+   "peak_memory": 226294784,
+   "max_rss": 1369346048,
+   "k_points": 128,
+   "energy": -5.675382512233227,
+   "energy_mev_per_atom": -14.779641958940696,
+   "rms_force": 0.0004580005765666867,
+   "environment": {
+    "commit": "f116571",
+    "modified": true,
+    "torch": "2.14.1",
+    "cuda": "13.2",
+    "device": "NVIDIA H100 80GB HBM3",
+    "machine": "x86_64",
+    "threads": 1,
+    "load": 3.34521484375,
+    "date": "2026-12-19 12:51"
+   },
+   "warmup": 1,
+   "repeats": 1
+  },
+  {
+   "kind": "timing",
+   "system": "water",
+   "m": [
+    1,
+    2,
+    2
+   ],
+   "n_atoms": 768,
+   "grid": [
+    8,
+    4,
+    4
+   ],
+   "unit_grid": 8,
+   "device": "cuda",
+   "parameters": {
+    "eta_per_angstrom": 0.4,
+    "omega0_ev": 11.700895990477914,
+    "alpha_bohr3": {
+     "H": 4.5,
+     "C": 8.6,
+     "O": 5.3
+    }
+   },
+   "budget": 3600.0,
+   "memory": 85017493504,
+   "status": "ok",
+   "wall": 14.181677941000089,
+   "seconds": 5.227470154000912,
+   "peak_memory": 696864256,
+   "max_rss": 1369702400,
+   "k_points": 64,
+   "energy": -11.350765024466455,
+   "energy_mev_per_atom": -14.779641958940696,
+   "rms_force": 0.00045800057656668656,
+   "environment": {
+    "commit": "f116571",
+    "modified": true,
+    "torch": "2.14.1",
+    "cuda": "13.2",
+    "device": "NVIDIA H100 80GB HBM3",
+    "machine": "x86_64",
+    "threads": 1,
+    "load": 3.26806640625,
+    "date": "2026-12-19 12:51"
+   },
+   "warmup": 1,
+   "repeats": 1
+  },
+  {
+   "kind": "timing",
+   "system": "water",
+   "m": [
+    2,
+    2,
+    2
+   ],
+   "n_atoms": 1536,
+   "grid": [
+    4,
+    4,
+    4
+   ],
+   "unit_grid": 8,
+   "device": "cuda",
+   "parameters": {
+    "eta_per_angstrom": 0.4,
+    "omega0_ev": 11.700895990477914,
+    "alpha_bohr3": {
+     "H": 4.5,
+     "C": 8.6,
+     "O": 5.3
+    }
+   },
+   "budget": 3600.0,
+   "memory": 85017493504,
+   "status": "ok",
+   "wall": 32.88793199398788,
+   "seconds": 14.588601371011464,
+   "peak_memory": 2570289152,
+   "max_rss": 1384673280,
+   "k_points": 32,
+   "energy": -22.70153004892927,
+   "energy_mev_per_atom": -14.779641958938328,
+   "rms_force": 0.00045800057656668634,
+   "environment": {
+    "commit": "f116571",
+    "modified": true,
+    "torch": "2.14.1",
+    "cuda": "13.2",
+    "device": "NVIDIA H100 80GB HBM3",
+    "machine": "x86_64",
+    "threads": 1,
+    "load": 3.1611328125,
+    "date": "2026-12-19 12:52"
+   },
+   "warmup": 1,
+   "repeats": 1
+  },
+  {
+   "kind": "timing",
+   "system": "water",
+   "m": [
+    2,
+    2,
+    4
+   ],
+   "n_atoms": 3072,
+   "grid": [
+    4,
+    4,
+    2
+   ],
+   "unit_grid": 8,
+   "device": "cuda",
+   "parameters": {
+    "eta_per_angstrom": 0.4,
+    "omega0_ev": 11.700895990477914,
+    "alpha_bohr3": {
+     "H": 4.5,
+     "C": 8.6,
+     "O": 5.3
+    }
+   },
+   "budget": 3600.0,
+   "memory": 85017493504,
+   "status": "ok",
+   "wall": 47.04319509200286,
+   "seconds": 43.648733457986964,
+   "peak_memory": 10054505472,
+   "max_rss": 1369554944,
+   "k_points": 16,
+   "energy": -45.40306009785127,
+   "energy_mev_per_atom": -14.77964195893596,
+   "rms_force": 0.00045800057656668656,
+   "environment": {
+    "commit": "f116571",
+    "modified": true,
+    "torch": "2.14.1",
+    "cuda": "13.2",
+    "device": "NVIDIA H100 80GB HBM3",
+    "machine": "x86_64",
+    "threads": 1,
+    "load": 3.1796875,
+    "date": "2026-12-19 12:53"
+   },
+   "warmup": 0,
+   "repeats": 1
+  },
+  {
+   "kind": "timing",
+   "system": "water",
+   "m": [
+    2,
+    4,
+    4
+   ],
+   "n_atoms": 6144,
+   "grid": [
+    4,
+    2,
+    2
+   ],
+   "unit_grid": 8,
+   "device": "cuda",
+   "parameters": {
+    "eta_per_angstrom": 0.4,
+    "omega0_ev": 11.700895990477914,
+    "alpha_bohr3": {
+     "H": 4.5,
+     "C": 8.6,
+     "O": 5.3
+    }
+   },
+   "budget": 3600.0,
+   "memory": 85017493504,
+   "status": "ok",
+   "wall": 157.45833901202423,
+   "seconds": 154.03653283099993,
+   "peak_memory": 39973047808,
+   "max_rss": 1369079808,
+   "k_points": 8,
+   "energy": -90.80612019573164,
+   "energy_mev_per_atom": -14.779641958940696,
+   "rms_force": 0.00045800057656668634,
+   "environment": {
+    "commit": "f116571",
+    "modified": true,
+    "torch": "2.14.1",
+    "cuda": "13.2",
+    "device": "NVIDIA H100 80GB HBM3",
+    "machine": "x86_64",
+    "threads": 1,
+    "load": 8.31103515625,
+    "date": "2026-12-19 12:55"
+   },
+   "warmup": 0,
+   "repeats": 1
+  },
+  {
+   "kind": "timing",
+   "system": "water",
+   "m": [
+    4,
+    4,
+    4
+   ],
+   "n_atoms": 12288,
+   "grid": [
+    2,
+    2,
+    2
+   ],
+   "unit_grid": 8,
+   "device": "cuda",
+   "parameters": {
+    "eta_per_angstrom": 0.4,
+    "omega0_ev": 11.700895990477914,
+    "alpha_bohr3": {
+     "H": 4.5,
+     "C": 8.6,
+     "O": 5.3
+    }
+   },
+   "budget": 3600.0,
+   "memory": 85017493504,
+   "status": "over memory",
+   "error": "predicted 1.09e+11 B of 8.5e+10",
+   "predicted": true,
+   "predicted_bytes": 108716359680
+  },
+  {
+   "kind": "timing",
+   "system": "water",
+   "m": [
+    1,
+    1,
+    2
+   ],
+   "n_atoms": 384,
+   "grid": [
+    4,
+    4,
+    2
+   ],
+   "unit_grid": 4,
+   "device": "cuda",
+   "parameters": {
+    "eta_per_angstrom": 0.4,
+    "omega0_ev": 11.700895990477914,
+    "alpha_bohr3": {
+     "H": 4.5,
+     "C": 8.6,
+     "O": 5.3
+    }
+   },
+   "budget": 3600.0,
+   "memory": 85017493504,
+   "status": "ok",
+   "wall": 4.615225446992554,
+   "seconds": 0.4003672379767522,
+   "peak_memory": 226291712,
+   "max_rss": 1369214976,
+   "k_points": 16,
+   "energy": -5.67537564569102,
+   "energy_mev_per_atom": -14.779624077320364,
+   "rms_force": 0.0004579346924332713,
+   "environment": {
+    "commit": "f116571",
+    "modified": true,
+    "torch": "2.14.1",
+    "cuda": "13.2",
+    "device": "NVIDIA H100 80GB HBM3",
+    "machine": "x86_64",
+    "threads": 1,
+    "load": 8.5263671875,
+    "date": "2026-12-19 12:55"
+   },
+   "warmup": 1,
+   "repeats": 1
+  },
+  {
+   "kind": "timing",
+   "system": "water",
+   "m": [
+    1,
+    2,
+    2
+   ],
+   "n_atoms": 768,
+   "grid": [
+    4,
+    2,
+    2
+   ],
+   "unit_grid": 4,
+   "device": "cuda",
+   "parameters": {
+    "eta_per_angstrom": 0.4,
+    "omega0_ev": 11.700895990477914,
+    "alpha_bohr3": {
+     "H": 4.5,
+     "C": 8.6,
+     "O": 5.3
+    }
+   },
+   "budget": 3600.0,
+   "memory": 85017493504,
+   "status": "ok",
+   "wall": 5.013359836011659,
+   "seconds": 0.6567412190197501,
+   "peak_memory": 696862208,
+   "max_rss": 1369702400,
+   "k_points": 8,
+   "energy": -11.350751291385677,
+   "energy_mev_per_atom": -14.779624077325101,
+   "rms_force": 0.00045793469243327094,
+   "environment": {
+    "commit": "f116571",
+    "modified": true,
+    "torch": "2.14.1",
+    "cuda": "13.2",
+    "device": "NVIDIA H100 80GB HBM3",
+    "machine": "x86_64",
+    "threads": 1,
+    "load": 8.64453125,
+    "date": "2026-12-19 12:56"
+   },
+   "warmup": 1,
+   "repeats": 1
+  },
+  {
+   "kind": "timing",
+   "system": "water",
+   "m": [
+    2,
+    2,
+    2
+   ],
+   "n_atoms": 1536,
+   "grid": [
+    2,
+    2,
+    2
+   ],
+   "unit_grid": 4,
+   "device": "cuda",
+   "parameters": {
+    "eta_per_angstrom": 0.4,
+    "omega0_ev": 11.700895990477914,
+    "alpha_bohr3": {
+     "H": 4.5,
+     "C": 8.6,
+     "O": 5.3
+    }
+   },
+   "budget": 3600.0,
+   "memory": 85017493504,
+   "status": "ok",
+   "wall": 7.3590487530163955,
+   "seconds": 1.8193900049955118,
+   "peak_memory": 2570287104,
+   "max_rss": 1386274816,
+   "k_points": 4,
+   "energy": -22.701502582767716,
+   "energy_mev_per_atom": -14.779624077322731,
+   "rms_force": 0.00045793469243327105,
+   "environment": {
+    "commit": "f116571",
+    "modified": true,
+    "torch": "2.14.1",
+    "cuda": "13.2",
+    "device": "NVIDIA H100 80GB HBM3",
+    "machine": "x86_64",
+    "threads": 1,
+    "load": 9.00732421875,
+    "date": "2026-12-19 12:56"
+   },
+   "warmup": 1,
+   "repeats": 1
+  },
+  {
+   "kind": "timing",
+   "system": "water",
+   "m": [
+    2,
+    2,
+    4
+   ],
+   "n_atoms": 3072,
+   "grid": [
+    2,
+    2,
+    1
+   ],
+   "unit_grid": 4,
+   "device": "cuda",
+   "parameters": {
+    "eta_per_angstrom": 0.4,
+    "omega0_ev": 11.700895990477914,
+    "alpha_bohr3": {
+     "H": 4.5,
+     "C": 8.6,
+     "O": 5.3
+    }
+   },
+   "budget": 3600.0,
+   "memory": 85017493504,
+   "status": "ok",
+   "wall": 14.470709043001989,
+   "seconds": 5.408384409005521,
+   "peak_memory": 10054577664,
+   "max_rss": 1369247744,
+   "k_points": 2,
+   "energy": -45.40300516553543,
+   "energy_mev_per_atom": -14.779624077322731,
+   "rms_force": 0.0004579346924332702,
+   "environment": {
+    "commit": "f116571",
+    "modified": true,
+    "torch": "2.14.1",
+    "cuda": "13.2",
+    "device": "NVIDIA H100 80GB HBM3",
+    "machine": "x86_64",
+    "threads": 1,
+    "load": 8.90673828125,
+    "date": "2026-12-19 12:56"
+   },
+   "warmup": 1,
+   "repeats": 1
+  },
+  {
+   "kind": "timing",
+   "system": "water",
+   "m": [
+    2,
+    4,
+    4
+   ],
+   "n_atoms": 6144,
+   "grid": [
+    2,
+    1,
+    1
+   ],
+   "unit_grid": 4,
+   "device": "cuda",
+   "parameters": {
+    "eta_per_angstrom": 0.4,
+    "omega0_ev": 11.700895990477914,
+    "alpha_bohr3": {
+     "H": 4.5,
+     "C": 8.6,
+     "O": 5.3
+    }
+   },
+   "budget": 3600.0,
+   "memory": 85017493504,
+   "status": "ok",
+   "wall": 41.93591121598729,
+   "seconds": 19.183883560996037,
+   "peak_memory": 32720837632,
+   "max_rss": 1369096192,
+   "k_points": 1,
+   "energy": -90.80601033107087,
+   "energy_mev_per_atom": -14.779624077322731,
+   "rms_force": 0.000457934692433271,
+   "environment": {
+    "commit": "f116571",
+    "modified": true,
+    "torch": "2.14.1",
+    "cuda": "13.2",
+    "device": "NVIDIA H100 80GB HBM3",
+    "machine": "x86_64",
+    "threads": 1,
+    "load": 8.92919921875,
+    "date": "2026-12-19 12:57"
+   },
+   "warmup": 1,
+   "repeats": 1
+  },
+  {
+   "kind": "timing",
+   "system": "water",
+   "m": [
+    4,
+    4,
+    4
+   ],
+   "n_atoms": 12288,
+   "grid": [
+    1,
+    1,
+    1
+   ],
+   "unit_grid": 4,
+   "device": "cuda",
+   "parameters": {
+    "eta_per_angstrom": 0.4,
+    "omega0_ev": 11.700895990477914,
+    "alpha_bohr3": {
+     "H": 4.5,
+     "C": 8.6,
+     "O": 5.3
+    }
+   },
+   "budget": 3600.0,
+   "memory": 85017493504,
+   "status": "ok",
+   "wall": 65.06718970197835,
+   "seconds": 61.60116159298923,
+   "peak_memory": 65302498304,
+   "max_rss": 1404182528,
+   "k_points": 1,
+   "energy": -181.61202066217083,
+   "energy_mev_per_atom": -14.779624077325101,
+   "rms_force": 0.00045793469243327056,
+   "environment": {
+    "commit": "f116571",
+    "modified": true,
+    "torch": "2.14.1",
+    "cuda": "13.2",
+    "device": "NVIDIA H100 80GB HBM3",
+    "machine": "x86_64",
+    "threads": 1,
+    "load": 7.79736328125,
+    "date": "2026-12-19 12:58"
+   },
+   "warmup": 0,
+   "repeats": 1
+  },
+  {
+   "kind": "timing",
+   "system": "water",
+   "m": [
+    1,
+    1,
+    2
+   ],
+   "n_atoms": 384,
+   "grid": [
+    2,
+    2,
+    1
+   ],
+   "unit_grid": 2,
+   "device": "cuda",
+   "parameters": {
+    "eta_per_angstrom": 0.4,
+    "omega0_ev": 11.700895990477914,
+    "alpha_bohr3": {
+     "H": 4.5,
+     "C": 8.6,
+     "O": 5.3
+    }
+   },
+   "budget": 3600.0,
+   "memory": 85017493504,
+   "status": "ok",
+   "wall": 3.761442952993093,
+   "seconds": 0.05063693702686578,
+   "peak_memory": 226290176,
+   "max_rss": 1368567808,
+   "k_points": 2,
+   "energy": -5.675136586987719,
+   "energy_mev_per_atom": -14.779001528613852,
+   "rms_force": 0.0004558832202127714,
+   "environment": {
+    "commit": "f116571",
+    "modified": true,
+    "torch": "2.14.1",
+    "cuda": "13.2",
+    "device": "NVIDIA H100 80GB HBM3",
+    "machine": "x86_64",
+    "threads": 1,
+    "load": 7.4931640625,
+    "date": "2026-12-19 12:58"
+   },
+   "warmup": 1,
+   "repeats": 1
+  },
+  {
+   "kind": "timing",
+   "system": "water",
+   "m": [
+    1,
+    2,
+    2
+   ],
+   "n_atoms": 768,
+   "grid": [
+    2,
+    1,
+    1
+   ],
+   "unit_grid": 2,
+   "device": "cuda",
+   "parameters": {
+    "eta_per_angstrom": 0.4,
+    "omega0_ev": 11.700895990477914,
+    "alpha_bohr3": {
+     "H": 4.5,
+     "C": 8.6,
+     "O": 5.3
+    }
+   },
+   "budget": 3600.0,
+   "memory": 85017493504,
+   "status": "ok",
+   "wall": 3.781417070014868,
+   "seconds": 0.08254586401744746,
+   "peak_memory": 583083008,
+   "max_rss": 1368637440,
+   "k_points": 1,
+   "energy": -11.350273173977257,
+   "energy_mev_per_atom": -14.77900152861622,
+   "rms_force": 0.0004558832202127705,
+   "environment": {
+    "commit": "f116571",
+    "modified": true,
+    "torch": "2.14.1",
+    "cuda": "13.2",
+    "device": "NVIDIA H100 80GB HBM3",
+    "machine": "x86_64",
+    "threads": 1,
+    "load": 7.4931640625,
+    "date": "2026-12-19 12:58"
+   },
+   "warmup": 1,
+   "repeats": 1
+  },
+  {
+   "kind": "timing",
+   "system": "water",
+   "m": [
+    2,
+    2,
+    2
+   ],
+   "n_atoms": 1536,
+   "grid": [
+    1,
+    1,
+    1
+   ],
+   "unit_grid": 2,
+   "device": "cuda",
+   "parameters": {
+    "eta_per_angstrom": 0.4,
+    "omega0_ev": 11.700895990477914,
+    "alpha_bohr3": {
+     "H": 4.5,
+     "C": 8.6,
+     "O": 5.3
+    }
+   },
+   "budget": 3600.0,
+   "memory": 85017493504,
+   "status": "ok",
+   "wall": 4.208024526014924,
+   "seconds": 0.24127514500287361,
+   "peak_memory": 1091483136,
+   "max_rss": 1405341696,
+   "k_points": 1,
+   "energy": -22.700546347950876,
+   "energy_mev_per_atom": -14.779001528613852,
+   "rms_force": 0.000455883220212771,
+   "environment": {
+    "commit": "f116571",
+    "modified": true,
+    "torch": "2.14.1",
+    "cuda": "13.2",
+    "device": "NVIDIA H100 80GB HBM3",
+    "machine": "x86_64",
+    "threads": 1,
+    "load": 7.21337890625,
+    "date": "2026-12-19 12:58"
+   },
+   "warmup": 1,
+   "repeats": 1
   }
  ]
 }
