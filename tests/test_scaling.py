@@ -96,6 +96,7 @@ def tiny(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(cells, "unit_cell", lambda name: _tiny())
     monkeypatch.setattr(scaling, "G", 2)
     monkeypatch.setattr(scaling, "CONVERGENCE", (1, 2))
+    monkeypatch.setattr(scaling, "COARSE", (1,))
 
 
 def _in_process(calls: list[dict], fail: dict | None = None):
@@ -103,13 +104,19 @@ def _in_process(calls: list[dict], fail: dict | None = None):
 
     def run(spec: dict, budget: float) -> dict:
         calls.append(spec)
-        status = (fail or {}).get((spec["kind"], spec["m"]))
+        m = spec["m"] if isinstance(spec["m"], int) else tuple(spec["m"])
+        status = (fail or {}).get((spec["kind"], m))
         if status is not None:
             return {"status": status, "error": "fake"}
-        point = scaling.reference_point if spec["kind"] == "reference" else scaling.model_point
+        point = scaling.model_point if spec["kind"] == "model" else scaling.reference_point
         return {"status": "ok", "wall": 0.01, **point(spec)}
 
     return run
+
+
+def _hashable(record: dict) -> dict:
+    """The record with the lists of a timing point as tuples."""
+    return {k: tuple(v) if isinstance(v, list) else v for k, v in record.items()}
 
 
 def test_tiled_reference(tiny, tmp_path):
@@ -139,6 +146,12 @@ def test_end_to_end(tiny, tmp_path):
     grids = [(r["m"], r["grid"], r["status"]) for r in refs]
     assert grids == [(1, 1, "ok"), (1, 2, "ok"), (2, 1, "ok")]
     assert refs[1]["convergence"]["grids"] == [1, 2]
+    change, error = refs[1]["convergence"], refs[1]["convergence"]["error"]
+    assert error["energy"] == pytest.approx(
+        [abs(refs[0]["energy"] / refs[1]["energy"] - 1)], rel=1e-9
+    )
+    assert error["energy_mev_per_atom"] == pytest.approx(change["energy_mev_per_atom"], rel=1e-9)
+    assert error["forces"] == pytest.approx(change["forces"], rel=1e-9) and error["forces"][0] > 0
     assert [r["unit_grid"] for r in refs] == [1, 2, 2] and refs[0]["warmup"] == 1
     assert refs[2]["against_tiled"]["energy"] < 1e-10
     assert refs[2]["against_tiled"]["forces"] < 1e-8
@@ -156,6 +169,16 @@ def test_end_to_end(tiny, tmp_path):
     assert models[0]["reference"]["energy"] == refs[1]["energy"]
     assert models[0]["parameters"]["alpha_bohr3"] == cells.POLARISABILITY
     assert "legend" in doc and doc["records"][0]["environment"]["torch"]
+    timings = [r for r in doc["records"] if r["kind"] == "timing"]
+    assert [(r["m"], r["grid"], r["n_atoms"], r["status"]) for r in timings] == [
+        ([1, 1, 2], [2, 2, 1], 10, "ok"),
+        ([1, 2, 2], [2, 1, 1], 20, "ok"),
+    ]
+    assert {r["unit_grid"] for r in timings} == {2}
+    assert all(r["seconds"] > 0 and "rings" not in r for r in timings)
+    # the k density of the references: the energy per atom of the unit cell on the grid 2
+    per_atom = [r["energy"] / r["n_atoms"] for r in timings]
+    assert per_atom == pytest.approx([refs[1]["energy"] / 5] * 2, rel=1e-9)
     calls.clear()
     scaling.collect(out, "x", sizes=(1, 2), l_maxes=(2,), runner=run, cache=tmp_path)
     assert calls == [] and json.loads(out.read_text()) == doc
@@ -175,8 +198,10 @@ def test_failures(tiny, tmp_path):
     sizes = (1, 2, 4)
     scaling.collect(out, "x", sizes=sizes, l_maxes=(2,), memory=memory, runner=run, cache=tmp_path)
     records = json.loads(out.read_text())["records"]
-    status = {(r["kind"], r["m"], r.get("grid")): r["status"] for r in records}
+    status = {(r["kind"], r["m"], r.get("grid")): r["status"] for r in map(_hashable, records)}
     assert status[("reference", 2, 1)] == "over memory"
+    assert status[("timing", (1, 1, 2), (2, 2, 1))] == "ok"  # the step alone needs less
+    assert status[("timing", (1, 2, 2), (2, 1, 1))] == "over memory"
     assert status[("reference", 4, 1)] == "skipped"
     assert status[("model", 2, None)] == "killed" and status[("model", 4, None)] == "skipped"
     models = [r for r in records if r["kind"] == "model"]
@@ -189,9 +214,52 @@ def test_failures(tiny, tmp_path):
         out, "x", sizes=sizes, l_maxes=(2,), memory=100 * memory, runner=run, cache=tmp_path
     )
     records = json.loads(out.read_text())["records"]
-    status = {(r["kind"], r["m"], r.get("grid")): r["status"] for r in records}
-    assert [(c["kind"], c["m"]) for c in calls] == [("reference", 2)]
+    status = {(r["kind"], r["m"], r.get("grid")): r["status"] for r in map(_hashable, records)}
+    assert [(c["kind"], c["m"]) for c in calls] == [
+        ("reference", 2),
+        ("timing", [1, 2, 2]),
+    ]
     assert status[("reference", 2, 1)] == "ok" and status[("model", 2, None)] == "killed"
+
+
+def test_timing_points(tiny, tmp_path, monkeypatch):
+    """No timing point where the cubic reference has a time, none beyond the largest size; where
+    the cubic reference failed, the step alone is timed."""
+    monkeypatch.setattr(scaling, "SHAPES", ((1, 1, 1), (2, 2, 2), (1, 1, 4)))
+    out, calls = tmp_path / "s.json", []
+    run = _in_process(calls)
+    scaling.collect(out, "x", sizes=(1, 2), l_maxes=(2,), runner=run, cache=tmp_path)
+    assert all(r["kind"] != "timing" for r in json.loads(out.read_text())["records"])
+    out, run = tmp_path / "t.json", _in_process(calls, fail={("reference", 2): "over budget"})
+    scaling.collect(out, "x", sizes=(1, 2), l_maxes=(2,), runner=run, cache=tmp_path)
+    records = json.loads(out.read_text())["records"]
+    (timing,) = [r for r in records if r["kind"] == "timing"]
+    assert (timing["m"], timing["grid"], timing["n_atoms"]) == ([2, 2, 2], [1, 1, 1], 40)
+    direct = next(r for r in records if r["kind"] == "reference" and r["m"] == 2)
+    assert direct["status"] == "over budget" and timing["status"] == "ok"
+
+
+def test_coarse_timing_points(tiny, tmp_path, monkeypatch):
+    """Timing points at a coarser k density: the grid of each row, and the energy per atom of
+    the unit cell on that grid."""
+    monkeypatch.setattr(scaling, "G", 4)
+    monkeypatch.setattr(scaling, "CONVERGENCE", (2, 4))
+    monkeypatch.setattr(scaling, "COARSE", (2,))
+    out, calls = tmp_path / "s.json", []
+    run = _in_process(calls)
+    scaling.collect(out, "x", sizes=(1, 2, 4), l_maxes=(), runner=run, cache=tmp_path)
+    records = json.loads(out.read_text())["records"]
+    coarse = [r for r in records if r["kind"] == "timing" and r["unit_grid"] == 2]
+    assert [(r["m"], r["grid"]) for r in coarse] == [
+        ([1, 1, 2], [2, 2, 1]),
+        ([1, 2, 2], [2, 1, 1]),
+        ([2, 2, 2], [1, 1, 1]),
+    ]
+    unit = next(r for r in records if r["kind"] == "reference" and (r["m"], r["grid"]) == (1, 2))
+    per_atom = [r["energy"] / r["n_atoms"] for r in coarse]
+    assert per_atom == pytest.approx([unit["energy"] / 5] * 3, rel=1e-9)
+    fine = [tuple(r["m"]) for r in records if r["kind"] == "timing" and r["unit_grid"] == 4]
+    assert fine == [(1, 1, 2), (1, 2, 2), (2, 2, 4), (2, 4, 4)]  # the cubic ones have references
 
 
 def test_ring_forces():

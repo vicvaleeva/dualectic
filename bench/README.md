@@ -23,7 +23,11 @@ python -m scripts.paper.tab_scaling
 `bench.scaling` runs supercells m = 1, 2, 4, 8, 16 (up to 786 432 atoms for water and 393 216 for
 the bundle), l_max 4 to 8, rank 16, float64, each point in its own process within a time budget.
 The reference is pseudo-MBD of the same supercell on a grid of 16/m points per direction; the unit
-cell is also run on the grids 8 and 12. A point that runs out of memory or time is recorded as
+cell is also run on the grids 1, 2, 4, 8 and 12, which gives the error of each coarser grid
+against the grid 16. For more reference times, the reference step alone (no ring terms) is also
+timed on the supercells 1×1×2, 1×2×2, 2×2×4, 2×4×4 and 4×4×4 at the same density of grid points,
+and on all seven supercells at the coarser densities of the unit-cell grids 8, 4 and 2. A point
+that runs out of memory or time is recorded as
 such, and the larger sizes of its series are skipped. The file is written after every point, and
 a rerun continues where it stopped. `--again` runs the model points again and keeps the
 references. Reference arrays are cached in
@@ -33,8 +37,9 @@ options. A quick check on a CPU, about 5 minutes: `--system nanotube --device cp
 
 `scripts.paper.tab_scaling` measures nothing: it reads the two records and writes to
 `paper/generated/` the body of Table tab:errors (`tab_errors.tex`), the coordinates of Figure
-fig:timing (`fig_timing.tex`) and every number of the section at full precision
-(`tab_scaling.json`).
+fig:timing (`fig_timing.tex`), the reference on the coarser grids (`tab_grids.tex`: cost of the
+unit cell and errors against the grid 16; `fig_timing_grids.tex`: its times) and every number of
+the section at full precision (`tab_scaling.json`).
 
 ## Hardware and time
 

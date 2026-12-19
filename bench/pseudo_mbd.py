@@ -3,7 +3,8 @@
 E_ref from the eigenvalues of A^(1/2) T(q) A^(1/2) on a shifted k-grid, and its exact ring terms
 E^(n)_ref = -(omega0 kappa_n / (2 pi n)) <Tr (A T)^n>_q with their forces. Arrays are cached in
 a directory, keyed by the atoms, the polarisabilities, the grid, ETA, OMEGA0 and the sources of
-the reference (cache_key).
+the reference (cache_key). A supercell is m^3 copies of the unit cell on the grid^3 k-grid, or,
+for a point that is only timed, m_1 m_2 m_3 copies on a grid of g_1 g_2 g_3 points.
 """
 
 import hashlib
@@ -12,6 +13,7 @@ import math
 import os
 import resource
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
@@ -37,9 +39,13 @@ _SOURCES = (
 )
 
 
-def k_points(grid: int) -> int:
-    """Number of k-points of the shifted grid^3 after time reversal."""
-    return len(reference.kgrid((grid,) * 3)[1])
+def _three(grid: int | Sequence[int]) -> tuple[int, int, int]:
+    return (grid,) * 3 if isinstance(grid, int) else tuple(grid)
+
+
+def k_points(grid: int | Sequence[int]) -> int:
+    """Number of k-points of the shifted grid after time reversal."""
+    return len(reference.kgrid(_three(grid))[1])
 
 
 def cache_key(system: str, m: int, grid: int) -> str:
@@ -54,7 +60,9 @@ def cache_key(system: str, m: int, grid: int) -> str:
     return f"{system}_m{m}_g{grid}_{digest}"
 
 
-def tensors(system: str, m: int, device: torch.device) -> tuple[Tensor, Tensor, Tensor]:
+def tensors(
+    system: str, m: int | Sequence[int], device: torch.device
+) -> tuple[Tensor, Tensor, Tensor]:
     """Positions [N, 3], cell [3, 3] (Angstrom) and polarisabilities [N] (Angstrom^3) of the
     supercell, float64 on device."""
     atoms = cells.supercell(system, m)
@@ -93,11 +101,11 @@ def max_rss() -> int:
 def reference_point(spec: dict) -> dict:
     """Pseudo-MBD of the supercell of spec on spec["grid"]: the timed energy-forces-stress step,
     printed at once as a JSON line, then the rings and their forces; arrays saved in
-    spec["cache"], a summary returned."""
+    spec["cache"], a summary returned. Kind "timing" (m and grid per cell row): the step only."""
     device = torch.device(spec["device"])
     x, cell, alpha = tensors(spec["system"], spec["m"], device)
     omega = torch.full_like(alpha, OMEGA0)
-    grid = (spec["grid"],) * 3
+    grid = _three(spec["grid"])
     out = {}
 
     def step() -> None:
@@ -116,6 +124,8 @@ def reference_point(spec: dict) -> dict:
         "rms_force": float(np.sqrt((forces * forces).mean())),
         "environment": environment(device),
     }
+    if spec["kind"] == "timing":
+        return cost
     print(json.dumps(cost), flush=True)  # kept if the rings below do not finish
     rings, ring_f, interval = ring_forces(x, cell, grid, N_MAX, alpha)
     path = Path(spec["cache"]) / f"{spec['key']}.npz"

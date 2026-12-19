@@ -138,6 +138,52 @@ def _blocks(q: Tensor, positions: Tensor, t: Tensor, real: bool) -> list[Tensor]
     return out
 
 
+def _first_order(pairs: list[Tensor], q: Tensor, positions: Tensor, t: Tensor) -> Tensor:
+    """A scalar with the gradient of Re sum_ab <P_ab, B_ab> in q, positions and t; B_ab the blocks
+    of _blocks, P_ab [N, N] Hermitian.
+
+    B_ab[i, j] = sum_q d_q exp(i (phi_qi - phi_qj)), phi = q.r, d as in _blocks: with w_qi =
+    exp(i phi_qi) (exp(-i phi_q) P_ab)_i the derivatives are Re sum_i w_qi in d_q and -2 d_q
+    Im w_qi in phi_qi, held fixed here and multiplied by d and phi.
+    """
+    phase = q @ positions.mT
+    k2 = (q * q).sum(-1)
+    d = [t * (3 * q[:, a] * q[:, b] - (k2 if a == b else 0)) for a, b in _PAIRS]
+    with torch.no_grad():
+        u = torch.polar(torch.ones_like(phase), phase)
+        in_phase, in_d = 0, []
+        for p, dab in zip(pairs, d, strict=True):
+            w = u * (u.conj() @ p.to(u.dtype))
+            in_d.append(w.sum(1).real)
+            in_phase = in_phase - 2 * dab[:, None] * w.imag
+        del u, w
+    return (in_phase * phase).sum() + sum((g * x).sum() for g, x in zip(in_d, d, strict=True))
+
+
+def _chunks(
+    positions: Tensor,
+    cell: Tensor,
+    kappa: Tensor,
+    eta: float | Tensor,
+    k_cut: float,
+    periodic: Periodic,
+) -> list[tuple[Tensor, Tensor, bool]]:
+    """The vectors q of bloch_matrix with their weights T-hat_eta(q) / (q^2 Omega), in chunks of
+    max(3 N, 2048), and whether the matrix is real."""
+    if sum(periodic) == 3:
+        q, volume, real = _wave_vectors(cell, kappa, k_cut * float(eta))
+    elif sum(periodic) == 2:
+        q, volume, real = _slab_vectors(positions, cell, kappa, k_cut * float(eta), periodic)
+    else:
+        raise NotImplementedError(
+            f"Bloch matrices with {sum(periodic)} periodic directions are not implemented"
+        )
+    k2 = (q * q).sum(-1)
+    t = (2 if real else 1) * radial_hat(k2.sqrt(), eta) / (k2 * volume)
+    size = max(3 * positions.shape[0], 2048)
+    return [(qc, tc, real) for qc, tc in zip(q.split(size), t.split(size), strict=True)]
+
+
 def bloch_matrix(
     positions: Tensor,
     cell: Tensor,
@@ -155,19 +201,9 @@ def bloch_matrix(
     D c, D = diag(T-hat_ab(q)). Real symmetric if 2 kappa is in the reciprocal lattice, else
     Hermitian. No self term: the sum reproduces T_eta(0) = 0. Chunks of max(3 N, 2048) vectors.
     """
-    if sum(periodic) == 3:
-        q, volume, real = _wave_vectors(cell, kappa, k_cut * float(eta))
-    elif sum(periodic) == 2:
-        q, volume, real = _slab_vectors(positions, cell, kappa, k_cut * float(eta), periodic)
-    else:
-        raise NotImplementedError(
-            f"Bloch matrices with {sum(periodic)} periodic directions are not implemented"
-        )
-    k2 = (q * q).sum(-1)
-    t = (2 if real else 1) * radial_hat(k2.sqrt(), eta) / (k2 * volume)
     n = positions.shape[0]
     block = [0] * len(_PAIRS)
-    for qc, tc in zip(q.split(max(3 * n, 2048)), t.split(max(3 * n, 2048)), strict=True):
+    for qc, tc, real in _chunks(positions, cell, kappa, eta, k_cut, periodic):
         block = [x + y for x, y in zip(block, _blocks(qc, positions, tc, real), strict=True)]
     block = dict(zip(_PAIRS, block, strict=True))
     rows = torch.stack(
@@ -215,7 +251,9 @@ def coupling_matrices(
 def _oscillator(t: Tensor, alpha: Tensor, omega: Tensor) -> Tensor:
     """C = F (I - M) F = F^2 - (F A0^(1/2)) T (F A0^(1/2))."""
     c = (omega * alpha.sqrt()).repeat_interleave(3)
-    return torch.diag((omega * omega).repeat_interleave(3)) - c[:, None] * t * c[None, :]
+    out = -c[:, None] * t * c[None, :]
+    out.diagonal().add_((omega * omega).repeat_interleave(3))
+    return out
 
 
 def _check_definite(lam: Tensor, k: int) -> None:
@@ -276,8 +314,10 @@ def energy_forces_stress(
     stress (1/Omega) dE/d strain [3, 3] (None if finite).
 
     For a slab the normal components are the virial of the open direction. From C = V diag(lambda)
-    V^H, W = (1/4) C^(-1/2) gives dE = Tr[W dC]; autograd differentiates only Tr[W C(positions,
-    cell)], one k-point at a time. ValueError as energy().
+    V^H, W = (1/4) C^(-1/2) gives dE = Tr[W dC] = -Tr[G dT], G = (F A0^(1/2)) W (F A0^(1/2)).
+    Finite: autograd differentiates Tr[G T(positions)]. Periodic: _first_order, one k-point and
+    one chunk of vectors at a time, so that about four matrices are held at once. ValueError as
+    energy().
     """
     x = positions.detach().requires_grad_()
     strain = torch.zeros(3, 3, dtype=x.dtype, device=x.device, requires_grad=True)
@@ -285,21 +325,36 @@ def energy_forces_stress(
     kappa, weights = (
         ([None], x.new_ones(1)) if finite else _kpoints(grid, periodic, x.dtype, x.device)
     )
+    scale = (omega * alpha.sqrt()).repeat_interleave(3)
+    n = x.shape[0]
     total, gx, gs = 0, 0, 0
     for k, (kk, w) in enumerate(zip(kappa, weights, strict=True)):
         deform = torch.eye(3, dtype=x.dtype, device=x.device) + (strain + strain.mT) / 2
         y = x @ deform.mT
-        t = (
-            dipole_matrix(y, eta)
-            if finite
-            else bloch_matrix(y, cell @ deform.mT, kk, eta, k_cut, periodic)
-        )
-        c = _oscillator(t, alpha, omega)
-        lam, v = torch.linalg.eigh(c.detach())
-        _check_definite(lam, k)
-        total = total + w * lam.sqrt().sum()
-        fixed = (v * lam.rsqrt()) @ v.mH / 4
-        dx, ds = torch.autograd.grad(w * (fixed.conj() * c).sum().real, (x, strain))
+        with torch.no_grad():
+            t = dipole_matrix(y, eta) if finite else bloch_matrix(y, cell, kk, eta, k_cut, periodic)
+            c = _oscillator(t, alpha, omega)
+            del t
+            lam, v = torch.linalg.eigh(c)
+            del c
+            _check_definite(lam, k)
+            total = total + w * lam.sqrt().sum()
+            g = (v * lam.rsqrt()) @ v.mH
+            del v
+            g = g.mul_(scale[:, None]).mul_(scale[None, :]).mul_(-w / 4).view(n, 3, n, 3)
+        if finite:
+            part = (g.view(3 * n, 3 * n) * dipole_matrix(y, eta)).sum()
+            dx, ds = torch.autograd.grad(part, (x, strain))
+        else:
+            # Tr[G T] by blocks: T has the block (min(a, b), max(a, b)) at (a, b)
+            pairs = [g[:, a, :, b] if a == b else g[:, a, :, b] + g[:, b, :, a] for a, b in _PAIRS]
+            del g
+            dx, ds = 0, 0
+            for qc, tc, _ in _chunks(y, cell @ deform.mT, kk, eta, k_cut, periodic):
+                part = _first_order(pairs, qc, y, tc)
+                px, ps = torch.autograd.grad(part, (x, strain), retain_graph=True)
+                del part
+                dx, ds = dx + px, ds + ps
         gx, gs = gx + dx, gs + ds
     e = (total / 2 - 1.5 * omega.sum()).detach()
     return e, -gx, None if finite else gs / torch.linalg.det(cell).abs()

@@ -12,6 +12,8 @@ from scipy.integrate import quad
 from scipy.special import erf, erfc, erfcx
 
 from dualectic.reference import (
+    _blocks,
+    _first_order,
     bloch_matrix,
     coupling_matrices,
     dipole_matrix,
@@ -397,6 +399,25 @@ def test_forces_and_stress_finite_differences_periodic():
     fd_stress = _central(strained, np.zeros((3, 3)), 1e-3) / abs(np.linalg.det(cell))
     assert np.abs(stress.numpy() - fd_stress).max() < 1e-8 * np.abs(fd_stress).max()
     assert torch.allclose(stress, stress.mT, rtol=0, atol=1e-15)
+
+
+@pytest.mark.parametrize("real", [True, False])
+def test_first_order_gradient(real: bool):
+    """_first_order has the gradient of Re sum_ab <P_ab, B_ab> in the vectors, the positions and
+    the weights."""
+    gen = torch.Generator().manual_seed(3)
+    q, x = (torch.randn(n, 3, generator=gen, dtype=torch.float64) for n in (40, 7))
+    t = torch.rand(40, generator=gen, dtype=torch.float64)
+    dtype = torch.float64 if real else torch.complex128
+    pairs = [torch.randn(7, 7, generator=gen, dtype=dtype) for _ in range(6)]
+    pairs = [p + p.mH for p in pairs]
+    leaves = [v.requires_grad_() for v in (q, x, t)]
+    blocks = _blocks(q, x, t, real)
+    full = sum((p.conj() * b).sum().real for p, b in zip(pairs, blocks, strict=True))
+    expected = torch.autograd.grad(full, leaves)
+    got = torch.autograd.grad(_first_order(pairs, q, x, t), leaves)
+    for g, e in zip(got, expected, strict=True):
+        assert torch.allclose(g, e, rtol=1e-12, atol=1e-12 * float(e.abs().max()))
 
 
 def test_forces_and_stress_symmetries():

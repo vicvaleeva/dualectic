@@ -6,7 +6,10 @@ float64. Reference of size m: pseudo-MBD of the supercell as a general periodic 
 shifted grid(m)^3 = max(1, G / m)^3 k-grid, the k density of the unit cell on G^3; its cost is
 one energy-forces-stress step. The unit cell is also run on the grids CONVERGENCE. Tiled
 reference: the unit cell on the grid (m grid(m))^3 repeated m^3 times, the same quantity; it
-stands in where the direct reference did not finish.
+stands in where the direct reference did not finish. Timing points: the reference step alone
+on the supercells SHAPES, m_i copies along cell row i on the grid g / m_i per row, for the
+k density g = G (the sizes between and beyond the cubic ones) and the coarser ones g in COARSE;
+the error of a coarser density is that of the unit cell on the grid g against the grid G.
 
 Each point runs in its own process within a time budget; a failure is recorded and the larger
 sizes of its series are skipped. The file is written after every point; a rerun skips recorded
@@ -51,14 +54,20 @@ G = 16  # k-points per axis of the unit cell's reference
 SIZES = (1, 2, 4, 8, 16)
 L_MAX = (4, 5, 6, 7, 8)
 RANK = 16
-CONVERGENCE = (8, 12, G)  # unit-cell grids
+CONVERGENCE = (1, 2, 4, 8, 12, G)  # unit-cell grids
+COARSE = (8, 4, 2)  # coarser k densities of the timing points, as grids of the unit cell
 BUDGET = {  # seconds per point process
     "cpu": {"model": 1800.0, "reference": 14400.0},
     "cuda": {"model": 900.0, "reference": 3600.0},
 }
-# Bytes per element of a 3N x 3N matrix at the peak of a reference step (measured: 251 B for the
-# real matrix, N = 4096, one k-point); complex twice that.
+# Supercells of the timing points; a cubic one is timed only where it has no reference.
+SHAPES = ((1, 1, 1), (1, 1, 2), (1, 2, 2), (2, 2, 2), (2, 2, 4), (2, 4, 4), (4, 4, 4))
+# Bytes per element of a 3N x 3N matrix at the peak of a reference with its rings, whose
+# gradients go through the whole matrix.
 BYTES_PER_ELEMENT = {"real": 256, "complex": 512}
+# The same for the step alone: five matrices (four at the diagonalisation, 64 B per complex
+# element on a CPU at N = 768, and a margin).
+STEP_BYTES = {"real": 40, "complex": 80}
 FEW = 30.0  # a point predicted above this many seconds per step is timed once
 CACHE = Path(os.environ.get("DUALECTIC_BENCH_CACHE", "~/.cache/dualectic/bench")).expanduser()
 CACHE = CACHE / "scaling"
@@ -66,10 +75,11 @@ _ROOT = Path(__file__).resolve().parent.parent
 _OOM = ("out of memory", "outofmemoryerror", "can't allocate memory")
 
 LEGEND = {
-    "kind": "reference: pseudo-MBD of the supercell on its grid; model: one setting at one size",
+    "kind": "reference: pseudo-MBD of the supercell on its grid; model: one setting at one size; "
+    "timing: the step of the reference alone, m and grid per cell row",
     "m": "copies of the unit cell along each cell row; n_atoms = m^3 times the unit cell's",
     "grid": "points per axis of the shifted k-grid of the reference: max(1, G / m), G = 16",
-    "unit_grid": "m grid: the grid of the unit cell with the same k density",
+    "unit_grid": "m grid: the grid of the unit cell with the same k density (timing: g)",
     "status": "ok; over budget; over memory; failed (an error); killed (by a signal); skipped (a "
     "smaller size did not finish, or no reference)",
     "predicted": "true: the status was predicted from a smaller size, the point was not run; "
@@ -87,7 +97,8 @@ LEGEND = {
     "rms_force": "eV/Angstrom, RMS over the 3N components of the reference forces",
     "spectral_interval": "[min, max] eigenvalue of A^(1/2) T A^(1/2) at omega = 0 over the grid",
     "convergence": "unit cell, between successive grids: relative change of energy and rings, "
-    "energy change in meV per atom, RMS force change over rms_force of the finer grid",
+    "energy change in meV per atom, RMS force change over rms_force of the finer grid; "
+    "error: the same of each coarser grid against the finest",
     "against_tiled": "direct against tiled reference: |E / E_tiled - 1| per order, and "
     "RMS(F - F_tiled) / rms_force",
     "reference": "of a model record: the reference used, direct or tiled (tile^3 copies)",
@@ -101,9 +112,9 @@ def parameters() -> dict:
     return {"eta_per_angstrom": ETA, "omega0_ev": OMEGA0, "alpha_bohr3": dict(cells.POLARISABILITY)}
 
 
-def grid_of(m: int) -> int:
-    """k-points per axis of the reference of size m."""
-    return max(1, G // m)
+def grid_of(m: int, g: int | None = None) -> int:
+    """k-points per axis of the reference of size m at the k density g (G if None)."""
+    return max(1, (g or G) // m)
 
 
 def errors(energy: float, forces: np.ndarray, orders: np.ndarray, ref: dict) -> dict:
@@ -258,8 +269,18 @@ def _convergence(cache: Path, refs: list[dict]) -> dict:
     """convergence of the unit cell from its records on successive grids (LEGEND)."""
     arrays = [load_reference(cache, r["key"]) for r in refs]
     pairs = list(zip(arrays, arrays[1:], strict=False))
-    n = refs[0]["n_atoms"]
+    n, fine = refs[0]["n_atoms"], arrays[-1]
+    rms = np.sqrt((fine["forces"] ** 2).mean())
+    coarse = arrays[:-1]
+    error = {
+        "energy": [float(abs(a["energy"] / fine["energy"] - 1)) for a in coarse],
+        "energy_mev_per_atom": [float(1e3 * abs(a["energy"] - fine["energy"]) / n) for a in coarse],
+        "forces": [
+            float(np.sqrt(((a["forces"] - fine["forces"]) ** 2).mean()) / rms) for a in coarse
+        ],
+    }
     return {
+        "error": error,
         "grids": [r["grid"] for r in refs],
         "energy": [float(abs(b["energy"] / a["energy"] - 1)) for a, b in pairs],
         "energy_mev_per_atom": [float(1e3 * abs(b["energy"] - a["energy"]) / n) for a, b in pairs],
@@ -374,6 +395,41 @@ def collect(
             result |= {"warmup": spec["warmup"], "repeats": 1}
         return add({**base, **result}, old)
 
+    def timing_of(shape: tuple[int, ...], g: int) -> dict | None:
+        """The timing point of shape at the k density g, unless the cubic reference of that
+        size and density has a time."""
+        n, grid = unit * math.prod(shape), [grid_of(m, g) for m in shape]
+        cubic = len(set(shape)) == 1 and any(
+            r["status"] == "ok" and (r["m"], r["grid"]) == (shape[0], grid[0])
+            for r in mine("reference")
+        )
+        same = (r for r in mine("timing") if (tuple(r["m"]), r["unit_grid"]) == (shape, g))
+        old = next(same, None)
+        if cubic or (old and (old["status"] == "ok" or _final(old, budget["reference"], memory))):
+            return old
+        base = {"kind": "timing", "system": system, "m": list(shape), "n_atoms": n, "grid": grid}
+        base |= {"unit_grid": g, "device": device, "parameters": now}
+        base |= {"budget": budget["reference"], "memory": memory}
+        ok = [r for r in mine("reference") + mine("timing") if r["status"] == "ok"]
+        ok = [r for r in ok if r["n_atoms"] <= n]
+        last = max(ok, key=lambda r: (r["n_atoms"], r["k_points"]), default=None)
+        points = k_points(grid)
+        guess = (
+            last["seconds"] * (n / last["n_atoms"]) ** 3 * points / last["k_points"] if last else 0
+        )
+        need = (3 * n) ** 2 * STEP_BYTES["real" if max(grid) == 1 else "complex"]
+        warmup = int(guess <= FEW)
+        if need > memory:
+            result = {"status": "over memory", "error": f"predicted {need:.3g} B of {memory:.3g}"}
+            result |= {"predicted": True, "predicted_bytes": need}
+        elif guess * (1 + warmup) > budget["reference"]:
+            result = {"status": "over budget", "error": f"predicted {guess:.3g} s"}
+            result |= {"predicted": True, "predicted_seconds": guess}
+        else:
+            spec = base | {"warmup": warmup, "repeats": 1}
+            result = runner(spec, budget["reference"]) | {"warmup": warmup, "repeats": 1}
+        return add({**base, **result}, old)
+
     units = [reference_of(1, g) for g in CONVERGENCE]
     first = units[-1]
     if all(usable(r) for r in units) and "convergence" not in first:
@@ -415,6 +471,10 @@ def collect(
                 if result["status"] == "ok":
                     result["spectral_interval"] = use["spectral_interval"]
             add({**base, **result}, old)
+    for g in (G, *COARSE):
+        for shape in SHAPES:
+            if max(shape) <= min(g, max(sizes)):
+                timing_of(shape, g)
     return records
 
 
@@ -422,7 +482,7 @@ def main() -> None:
     one_thread("bench.scaling")
     if "--point" in sys.argv:
         spec = json.loads(sys.argv[sys.argv.index("--point") + 1])
-        print(json.dumps((reference_point if spec["kind"] == "reference" else model_point)(spec)))
+        print(json.dumps((model_point if spec["kind"] == "model" else reference_point)(spec)))
         return
     parser = argparse.ArgumentParser(
         description="Errors and cost of the series truncated at n = 4 against pseudo-MBD on "

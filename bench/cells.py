@@ -18,6 +18,7 @@ J. K. Nagle, Mol. Phys. 117, 1200 (2019)); C 8.6, sp2 carbon screened as in MBD@
 
 import math
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
@@ -163,9 +164,9 @@ def unit_cell(name: str) -> Atoms:
     return {"water": water, "nanotube": bundle}[name]()
 
 
-def supercell(name: str, m: int) -> Atoms:
-    """The unit cell repeated m times along each cell row."""
-    return unit_cell(name).repeat(m)
+def supercell(name: str, m: int | Sequence[int]) -> Atoms:
+    """The unit cell repeated m times along each cell row (m_i times along row i)."""
+    return unit_cell(name).repeat(m if isinstance(m, int) else tuple(m))
 
 
 if __name__ == "__main__":

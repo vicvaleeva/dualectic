@@ -1,8 +1,9 @@
 """Table tab:errors, the coordinates of Figure fig:timing and the numbers of Section sec:results,
 from the records of bench.scaling (bench/results/scaling_SYSTEM_cuda.json); measures nothing.
 
-Writes tab_errors.tex (body of the table), fig_timing.tex (the addplot lines) and tab_scaling.json
-(every value at full precision) to paper/generated/, or to --out.
+Writes tab_errors.tex (body of the table), fig_timing.tex (the addplot lines), tab_grids.tex and
+fig_timing_grids.tex (the reference on coarser k-grids: its errors against the finest grid, and
+its times) and tab_scaling.json (every value at full precision) to paper/generated/, or to --out.
 
     python -m scripts.paper.tab_scaling [--water FILE] [--nanotube FILE] [--out DIR]
 """
@@ -15,7 +16,7 @@ from pathlib import Path
 from ase.units import Bohr
 
 from bench import cells
-from bench.scaling import L_MAX, grid_of
+from bench.scaling import COARSE, L_MAX, G, grid_of
 from scripts.paper import GENERATED, show
 
 RESULTS = Path(__file__).resolve().parents[2] / "bench" / "results"
@@ -108,8 +109,56 @@ def figure(series: dict[str, dict[int, list[tuple[int, float]]]], refs: dict) ->
     return "\n".join(lines) + "\n"
 
 
-def system_values(system: str, records: list[dict]) -> tuple[dict, dict, dict, list]:
-    """Values of one system, its rows of tab:errors, its model times and reference times."""
+STYLES = {8: "densely dashed", 4: "dashed", 2: "dotted"}
+
+
+def grid_figure(refs: dict[str, dict[int, list[tuple[int, float]]]]) -> str:
+    """The addplot lines of the reference on the coarser k densities, one group per system."""
+    lines = []
+    for system, by_grid in refs.items():
+        for g, points in by_grid.items():
+            if g != G and points:
+                lines.append(
+                    rf"\addplot[red!85!black, mark=square, mark size=1.8pt, {STYLES[g]}] "
+                    rf"coordinates {{{coordinates(points)}}}; % {system}, grid {g}"
+                )
+    return "\n".join(lines) + "\n"
+
+
+def grid_table(rows: dict[str, list[dict]]) -> str:
+    """Rows grid, k-points, seconds per step of the unit cell, and the errors against the finest
+    grid: energy in percent and in meV per atom, forces in percent of the RMS force."""
+    lines = []
+    for system, by_grid in rows.items():
+        lines += [r"\midrule", rf"\multicolumn{{6}}{{@{{}}l}}{{{LABELS[system]}}}\\"]
+        for r in by_grid:
+            keys = ("energy_percent", "energy_mev_per_atom", "forces_percent")
+            errors = [f"${significant(r[k])}$" if k in r else "--" for k in keys]
+            cells_ = [f"${r['grid']}$", f"${r['k_points']}$", f"${significant(r['seconds'], 3)}$"]
+            lines.append(" & ".join(cells_ + errors) + r"\\")
+    return "\n".join(lines) + "\n"
+
+
+def grid_rows(records: list[dict], unit: dict) -> list[dict]:
+    """The unit cell on each of its grids: cost, and error against the finest grid."""
+    conv = unit["convergence"]
+    rows = []
+    for i, g in enumerate(conv["grids"]):
+        r = reference(records, 1, g)
+        row = {"grid": g, "k_points": r["k_points"], "seconds": r["seconds"]}
+        if g != conv["grids"][-1] and "error" in conv:
+            row |= {
+                "energy_percent": 100 * conv["error"]["energy"][i],
+                "energy_mev_per_atom": conv["error"]["energy_mev_per_atom"][i],
+                "forces_percent": 100 * conv["error"]["forces"][i],
+            }
+        rows.append(row)
+    return rows
+
+
+def system_values(system: str, records: list[dict]) -> tuple[dict, dict, dict, dict, list]:
+    """Values of one system, its rows of tab:errors, its model times, its reference times per
+    k density and its rows of the grid table."""
     unit = next(
         r for r in records if r["kind"] == "reference" and r["m"] == 1 and "convergence" in r
     )
@@ -166,6 +215,27 @@ def system_values(system: str, records: list[dict]) -> tuple[dict, dict, dict, l
         v[f"reference_m{m}_atoms"] = ref["n_atoms"]
         ref_times.append((ref["n_atoms"], ref["seconds"]))
         ratios += [ref["seconds"] / models[(m, l)]["seconds"] for l in L_MAX if (m, l) in models]
+    timings = [r for r in records if r["kind"] == "timing" and r["status"] == "ok"]
+    for r in timings:  # the reference step alone on the other supercells
+        if r["unit_grid"] == G:
+            name = "timing_" + "x".join(map(str, r["m"]))
+            v |= {f"{name}_seconds": r["seconds"], f"{name}_atoms": r["n_atoms"]}
+            ref_times.append((r["n_atoms"], r["seconds"]))
+            m = r["m"][0] if len(set(r["m"])) == 1 else None
+            ratios += [r["seconds"] / models[(m, l)]["seconds"] for l in L_MAX if (m, l) in models]
+    by_grid = {G: sorted(ref_times)}
+    for g in COARSE:  # the coarser k densities
+        cubic = [reference(records, m, g // m) for m in sizes if m <= g]
+        done = [(r["n_atoms"], r["seconds"]) for r in cubic if r is not None]
+        for r in timings:
+            if r["unit_grid"] == g:
+                name = f"grid{g}_" + "x".join(map(str, r["m"]))
+                v |= {f"{name}_seconds": r["seconds"], f"{name}_atoms": r["n_atoms"]}
+                done.append((r["n_atoms"], r["seconds"]))
+        by_grid[g] = sorted(done)
+    grids = grid_rows(records, unit)
+    for row in grids:
+        v |= {f"grid{row['grid']}_{k}": x for k, x in row.items() if k != "grid"}
     v |= {"speedup_min": min(ratios), "speedup_max": max(ratios)}
     coarse = reference(records, 1, 8)
     v["reference_grid8_seconds"] = coarse["seconds"]
@@ -176,22 +246,24 @@ def system_values(system: str, records: list[dict]) -> tuple[dict, dict, dict, l
         if r["kind"] == "reference" and r.get("predicted_bytes") and r["grid"] == grid_of(r["m"]):
             v[f"reference_m{r['m']}_predicted_gib"] = r["predicted_bytes"] / GIB
             v["device_gib"] = r["memory"] / GIB
-    return v, rows, times, ref_times
+    return v, rows, times, by_grid, grids
 
 
 def run(paths: dict[str, Path] | None = None, out: Path | None = None) -> dict[str, float]:
-    """Write tab_errors.tex, fig_timing.tex and tab_scaling.json; return the values."""
+    """Write the tables, the figure coordinates and tab_scaling.json; return the values."""
     paths = paths or {s: RESULTS / f"scaling_{s}_cuda.json" for s in cells.NAMES}
     out = out or GENERATED
     out.mkdir(parents=True, exist_ok=True)
     values: dict[str, float] = {}
-    rows, times, refs = {}, {}, {}
+    rows, times, refs, grids = {}, {}, {}, {}
     for system in cells.NAMES:
         records = json.loads(paths[system].read_text())["records"]
-        v, rows[system], times[system], refs[system] = system_values(system, records)
+        v, rows[system], times[system], refs[system], grids[system] = system_values(system, records)
         values |= {f"{system}_{k}": x for k, x in v.items()}
     (out / "tab_errors.tex").write_text(table(rows))
-    (out / "fig_timing.tex").write_text(figure(times, refs))
+    (out / "fig_timing.tex").write_text(figure(times, {s: r[G] for s, r in refs.items()}))
+    (out / "fig_timing_grids.tex").write_text(grid_figure(refs))
+    (out / "tab_grids.tex").write_text(grid_table(grids))
     doc = {"sources": {s: p.name for s, p in paths.items()}, "values": values}
     (out / "tab_scaling.json").write_text(json.dumps(doc, indent=1) + "\n")
     return values
