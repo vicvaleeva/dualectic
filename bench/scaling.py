@@ -4,12 +4,13 @@ against pseudo-MBD of the same supercell (Section sec:results).
 Sizes: the unit cell repeated m x m x m, m in SIZES; model n_max 4, rank RANK, l_max in L_MAX,
 float64. Reference of size m: pseudo-MBD of the supercell as a general periodic cell on the
 shifted grid(m)^3 = max(1, G / m)^3 k-grid, the k density of the unit cell on G^3; its cost is
-one energy-forces-stress step. The unit cell is also run on the grids CONVERGENCE. Tiled
-reference: the unit cell on the grid (m grid(m))^3 repeated m^3 times, the same quantity; it
-stands in where the direct reference did not finish. Timing points: the reference step alone
-on the supercells SHAPES, m_i copies along cell row i on the grid g / m_i per row, for the
-k density g = G (the sizes between and beyond the cubic ones) and the coarser ones g in COARSE;
-the error of a coarser density is that of the unit cell on the grid g against the grid G.
+one step of energy and forces, as for the model. The unit cell is also run on the grids
+CONVERGENCE. Tiled reference: the unit cell on the grid (m grid(m))^3 repeated m^3 times, the
+same quantity; it stands in where the direct reference did not finish. Timing points: the
+reference step alone on the supercells SHAPES, m_i copies along cell row i on the grid g / m_i
+per row, for the k density g = G (the sizes between and beyond the cubic ones) and the coarser
+ones g in COARSE; the error of a coarser density is that of the unit cell on the grid g against
+the grid G.
 
 Each point runs in its own process within a time budget; a failure is recorded and the larger
 sizes of its series are skipped. The file is written after every point; a rerun skips recorded
@@ -86,14 +87,14 @@ LEGEND = {
     "predicted_seconds or predicted_bytes",
     "budget": "seconds allowed to the point's process; memory: bytes of the device",
     "seconds": "wall time of one step, minimum over the timed calls after the warm-up calls: "
-    "model energy and forces; reference energy, forces and stress",
+    "energy and forces, for the model and for the reference",
     "median": "seconds, median of the timed calls",
     "wall": "seconds, the whole process of the point",
     "peak_memory": "bytes allocated on the GPU at the peak of the timed calls (null on the CPU)",
     "max_rss": "bytes, peak resident set of the process after the timed calls",
     "energy": "eV per supercell; energy_mev_per_atom in meV",
     "rings": "eV per supercell: E^(n)_ref, n = 2..4; model.rings: E^(n) of the model",
-    "rings_error": "status of the rings of a reference whose energy-forces-stress step finished",
+    "rings_error": "status of the rings of a reference whose energy-and-forces step finished",
     "rms_force": "eV/Angstrom, RMS over the 3N components of the reference forces",
     "spectral_interval": "[min, max] eigenvalue of A^(1/2) T A^(1/2) at omega = 0 over the grid",
     "convergence": "unit cell, between successive grids: relative change of energy and rings, "

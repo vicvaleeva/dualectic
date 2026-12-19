@@ -99,7 +99,7 @@ def max_rss() -> int:
 
 
 def reference_point(spec: dict) -> dict:
-    """Pseudo-MBD of the supercell of spec on spec["grid"]: the timed energy-forces-stress step,
+    """Pseudo-MBD of the supercell of spec on spec["grid"]: the timed energy-and-forces step,
     printed at once as a JSON line, then the rings and their forces; arrays saved in
     spec["cache"], a summary returned. Kind "timing" (m and grid per cell row): the step only."""
     device = torch.device(spec["device"])
@@ -109,11 +109,12 @@ def reference_point(spec: dict) -> dict:
     out = {}
 
     def step() -> None:
-        out["efs"] = reference.energy_forces_stress(x, alpha, omega, ETA, cell, grid)
+        # no stress, as the model step
+        out["ef"] = reference.energy_forces_stress(x, alpha, omega, ETA, cell, grid, stress=False)
 
     t = timed(step, spec["repeats"], spec["warmup"], device)
-    energy, forces = out["efs"][0].item(), out["efs"][1].cpu().numpy()
-    del out["efs"]
+    energy, forces = out["ef"][0].item(), out["ef"][1].cpu().numpy()
+    del out["ef"]
     cost = {
         "seconds": t["min"],
         "peak_memory": t["peak_memory"],

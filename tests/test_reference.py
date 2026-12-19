@@ -420,6 +420,20 @@ def test_first_order_gradient(real: bool):
         assert torch.allclose(g, e, rtol=1e-12, atol=1e-12 * float(e.abs().max()))
 
 
+@pytest.mark.parametrize("grid", [(1, 1, 1), (2, 1, 2)])
+def test_without_stress(grid):
+    """stress=False: the same energy and forces, no stress."""
+    gen = torch.Generator().manual_seed(5)
+    cell = torch.tensor(TRICLINIC, dtype=F64)
+    x = torch.tensor(_packing(6, TRICLINIC, 1.1, 2), dtype=F64)
+    alpha = 0.1 + 0.05 * torch.rand(6, generator=gen, dtype=F64)
+    omega = 0.4 + 0.2 * torch.rand(6, generator=gen, dtype=F64)
+    e, f, s = energy_forces_stress(x, alpha, omega, ETA, cell, grid)
+    e0, f0, s0 = energy_forces_stress(x, alpha, omega, ETA, cell, grid, stress=False)
+    assert s is not None and s0 is None
+    assert e0 == e and torch.allclose(f0, f, rtol=1e-12, atol=1e-14)
+
+
 def test_forces_and_stress_symmetries():
     """Rotations rotate forces and stress; one atom per cell has no force; simple cubic has an
     isotropic stress."""

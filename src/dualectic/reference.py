@@ -309,9 +309,10 @@ def energy_forces_stress(
     grid: tuple[int, int, int] = (1, 1, 1),
     k_cut: float = 12.0,
     periodic: Periodic = _BULK,
+    stress: bool = True,
 ) -> tuple[Tensor, Tensor, Tensor | None]:
     """Energy of energy(), forces -dE/dr_i [N, 3] and
-    stress (1/Omega) dE/d strain [3, 3] (None if finite).
+    stress (1/Omega) dE/d strain [3, 3] (None if finite or not stress).
 
     For a slab the normal components are the virial of the open direction. From C = V diag(lambda)
     V^H, W = (1/4) C^(-1/2) gives dE = Tr[W dC] = -Tr[G dT], G = (F A0^(1/2)) W (F A0^(1/2)).
@@ -320,7 +321,8 @@ def energy_forces_stress(
     energy().
     """
     x = positions.detach().requires_grad_()
-    strain = torch.zeros(3, 3, dtype=x.dtype, device=x.device, requires_grad=True)
+    strain = torch.zeros(3, 3, dtype=x.dtype, device=x.device, requires_grad=stress)
+    wrt = (x, strain) if stress else (x,)
     finite = cell is None or not any(periodic)
     kappa, weights = (
         ([None], x.new_ones(1)) if finite else _kpoints(grid, periodic, x.dtype, x.device)
@@ -344,17 +346,17 @@ def energy_forces_stress(
             g = g.mul_(scale[:, None]).mul_(scale[None, :]).mul_(-w / 4).view(n, 3, n, 3)
         if finite:
             part = (g.view(3 * n, 3 * n) * dipole_matrix(y, eta)).sum()
-            dx, ds = torch.autograd.grad(part, (x, strain))
+            dx, *ds = torch.autograd.grad(part, wrt)
         else:
             # Tr[G T] by blocks: T has the block (min(a, b), max(a, b)) at (a, b)
             pairs = [g[:, a, :, b] if a == b else g[:, a, :, b] + g[:, b, :, a] for a, b in _PAIRS]
             del g
-            dx, ds = 0, 0
+            dx, ds = 0, [0] * stress
             for qc, tc, _ in _chunks(y, cell @ deform.mT, kk, eta, k_cut, periodic):
                 part = _first_order(pairs, qc, y, tc)
-                px, ps = torch.autograd.grad(part, (x, strain), retain_graph=True)
+                px, *ps = torch.autograd.grad(part, wrt, retain_graph=True)
                 del part
-                dx, ds = dx + px, ds + ps
-        gx, gs = gx + dx, gs + ds
+                dx, ds = dx + px, [a + b for a, b in zip(ds, ps, strict=True)]
+        gx, gs = gx + dx, gs + sum(ds)
     e = (total / 2 - 1.5 * omega.sum()).detach()
-    return e, -gx, None if finite else gs / torch.linalg.det(cell).abs()
+    return e, -gx, None if finite or not stress else gs / torch.linalg.det(cell).abs()
